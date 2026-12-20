@@ -1,4 +1,4 @@
-"""Shared PyInstaller inputs for the installer and main-window launchers."""
+"""PyInstaller inputs. Each launcher packs only the files it actually runs."""
 
 SCRIPTS = [
     'desktop.py', 'task_manager.py', 'ocr_region_check.py', 'pet_initializer.py',
@@ -14,10 +14,29 @@ TEMPLATES = [
 ]
 
 
-def datas():
+def _script_datas(names=SCRIPTS):
+    return [(name, 'scripts') for name in names]
+
+
+def assistant_datas():
+    """The assistant extracts these files and runs them with the private Python."""
     return (
-        [(name, 'scripts') for name in SCRIPTS]
+        _script_datas()
         + [('src/' + name, 'scripts/src') for name in TEMPLATES]
         + [('ocr_debug/regions.json', 'scripts/ocr_debug'),
            ('ocr_debug/catalog_regions.json', 'scripts/ocr_debug')]
     )
+
+
+def installer_datas():
+    """Install and OCR check run from extracted scripts; preview art stays out."""
+    return _script_datas() + [('src/开始挑战.png', 'scripts/src')]
+
+
+def uninstall_datas():
+    """The uninstaller runs inside its own frozen process and needs no extracted scripts."""
+    return []
+
+
+def datas():
+    return assistant_datas()

@@ -1,9 +1,9 @@
 # Installer EXE: download and prepare the private Python runtime.
-from exe_bundle import datas
+from exe_bundle import installer_datas
 
 analysis = Analysis(
     ['app.py'],
-    datas=datas(),
+    datas=installer_datas(),
 )
 exe = EXE(
     PYZ(analysis.pure), analysis.scripts, analysis.binaries, analysis.datas, [],

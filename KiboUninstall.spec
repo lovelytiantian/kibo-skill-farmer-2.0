@@ -1,9 +1,9 @@
 # Uninstaller EXE: remove the private Python runtime and pip packages.
-from exe_bundle import datas
+from exe_bundle import uninstall_datas
 
 analysis = Analysis(
     ['uninstall.py'],
-    datas=datas(),
+    datas=uninstall_datas(),
 )
 exe = EXE(
     PYZ(analysis.pure), analysis.scripts, analysis.binaries, analysis.datas, [],
