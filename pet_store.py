@@ -11,6 +11,10 @@ from user_data import PET_DATA_PATH, read_json, write_json
 COLUMNS = 5
 GOAL = 50
 PREFIXES = re.compile(r'^(?:(?:异色|星彩))+')
+STATUS_LOCKED = '未解锁图鉴'
+STATUS_UNOWNED = '未拥有'
+STATUS_OWNED = '已拥有'
+STATUSES = (STATUS_LOCKED, STATUS_UNOWNED, STATUS_OWNED)
 
 
 def normalize(text):
@@ -41,6 +45,21 @@ def _task_location(task):
     return task['page'], task['row'], task['column']
 
 
+def task_status(task):
+    """Classify one catalog task as locked, unowned, or owned."""
+    if task.get('unlocked') is False:
+        return STATUS_LOCKED
+    if _task_location(task) is not None:
+        return STATUS_OWNED
+    return STATUS_UNOWNED
+
+
+def _stamp_status(tasks):
+    for task in tasks:
+        task['status'] = task_status(task)
+    return tasks
+
+
 def _tasks_from_views(data):
     """Merge list fields into one catalog task row per fixed name."""
     progress = normalize_progress(data.get('progress', {}))
@@ -66,7 +85,7 @@ def _tasks_from_views(data):
                 'scan_order': record.get('scan_order', len(located)),
             })
         tasks.append(task)
-    return tasks
+    return _stamp_status(tasks)
 
 
 def _views_from_tasks(tasks):
@@ -102,7 +121,8 @@ def _catalog_disk_payload(data):
     if any(key in data for key in ('progress', 'records', 'catalog_unlocked')):
         tasks = _tasks_from_views(data)
     else:
-        tasks = data['tasks']
+        tasks = [dict(task) for task in data['tasks']]
+    _stamp_status(tasks)
     payload = {
         'schema_version': 1,
         'catalog_version': 1,
@@ -127,6 +147,10 @@ def validate_pet_data(data):
                 raise ValueError(f'进度记录无效：{task.get("name")}')
             if 'unlocked' in task and not isinstance(task['unlocked'], bool):
                 raise ValueError('图鉴解锁状态无效。')
+            if 'status' in task and task['status'] not in STATUSES:
+                raise ValueError('图鉴任务状态无效。')
+            if 'status' in task and task['status'] != task_status(task):
+                raise ValueError('图鉴任务状态与解锁或位置不一致。')
             if _task_location(task) is not None and any(
                     type(task.get(field)) is not int for field in ('page', 'row', 'column')):
                 raise ValueError('宠物位置无效。')
@@ -199,7 +223,11 @@ def initialize_catalog(path=PET_DATA_PATH):
     data = load_pet_data(path)
     if set(data['progress']) != set(TASK_IDS):
         raise ValueError('本地图鉴名单不完整，请检查任务文件。')
-    if not isinstance(raw.get('tasks'), list) or any(key in raw for key in ('progress', 'records', 'catalog_unlocked')):
+    missing_status = isinstance(raw.get('tasks'), list) and any(
+        not isinstance(task, dict) or task.get('status') not in STATUSES for task in raw['tasks'])
+    if (not isinstance(raw.get('tasks'), list)
+            or any(key in raw for key in ('progress', 'records', 'catalog_unlocked'))
+            or missing_status):
         save_pet_data(path, data)
 
 
@@ -236,12 +264,6 @@ def scan_draft_path(path, scan_id=None):
     return path.with_name(f'{path.stem}{suffix}.draft.json')
 
 
-def catalog_draft_path(path, scan_id=None):
-    path = Path(path)
-    suffix = f'.{scan_id.hex}' if scan_id else ''
-    return path.with_name(f'{path.stem}{suffix}.catalog.draft.json')
-
-
 def cleanup_drafts(path):
     """Clean abandoned scan files, leaving other active instances alone."""
     cutoff = time.time() - 86400
@@ -257,24 +279,6 @@ def save_scan_draft(path, title, size, records, scan_id=None):
     draft = _index_fields(title, size, records)
     _validate_index(draft)
     save_pet_data(scan_draft_path(path, scan_id), draft)
-
-
-def save_catalog_draft(path, title, size, entries, scan_id=None):
-    draft = {
-        'schema_version': 1,
-        'window': {'title': title, 'client_width': size[0], 'client_height': size[1]},
-        'entries': entries,
-    }
-    _validate_catalog_entries(entries)
-    write_json(catalog_draft_path(path, scan_id), draft)
-
-
-def load_catalog_draft(path):
-    data = read_json(path)
-    if not isinstance(data, dict) or data.get('schema_version') != 1:
-        raise ValueError('图鉴扫描草稿格式无效。')
-    _validate_catalog_entries(data.get('entries'))
-    return data
 
 
 def apply_catalog_entry(path, entry):

@@ -73,6 +73,7 @@ class WarehouseTests(unittest.TestCase):
         stored = pet_store.read_json(self.path)
         self.assertEqual(stored['catalog_version'], 1)
         self.assertEqual([task['name'] for task in stored['tasks']], list(pet_catalog.TASK_IDS))
+        self.assertEqual({task['status'] for task in stored['tasks']}, {'未拥有'})
 
     def test_import_replaces_locations_not_counts_or_task_names(self):
         pet_store.initialize_catalog(self.path)
@@ -201,6 +202,7 @@ class WarehouseTests(unittest.TestCase):
         self.assertGreaterEqual(visible_rows, 20)
         first = manager.tree.item('task-0')
         self.assertEqual(first['values'][2], '未拥有')
+        self.assertEqual(first['values'][3], '')
         self.assertEqual(tuple(first['tags']), ('unowned',))
         self.assertEqual(tkfont.Font(root=manager.root, font=manager.tree.tag_configure('unowned', 'font')).cget('weight'),
                          'bold')
@@ -456,8 +458,10 @@ class WarehouseTests(unittest.TestCase):
         manager.refresh_tasks()
         owned = next(iid for iid, name in manager._slot_names.items() if name == '菜鸡')
         missing = next(iid for iid, name in manager._slot_names.items() if name == '苗鸡')
-        self.assertEqual(manager.tree.item(owned, 'values')[2], '1号1行1列')
+        self.assertEqual(manager.tree.item(owned, 'values')[2], '已拥有')
+        self.assertEqual(manager.tree.item(owned, 'values')[3], '1号1行1列')
         self.assertEqual(manager.tree.item(missing, 'values')[2], '未拥有')
+        self.assertEqual(manager.tree.item(missing, 'values')[3], '')
         self.assertEqual(tuple(manager.tree.item(missing, 'tags')), ('unowned',))
         self.assertFalse(list(self.directory.glob('*.draft.json')))
         manager.tree.selection_set('task-11', 'task-12')

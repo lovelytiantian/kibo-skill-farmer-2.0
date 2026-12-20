@@ -54,8 +54,26 @@ def _record_location(record):
 
 def _location_text(location):
     if location is None:
-        return '未拥有'
+        return ''
     return f'{location[0]}号{location[1]}行{location[2]}列'
+
+
+def _task_status(name, location, catalog_unlocked):
+    return pet_store.task_status({
+        'unlocked': catalog_unlocked.get(name),
+        'page': None if location is None else location[0],
+        'row': None if location is None else location[1],
+        'column': None if location is None else location[2],
+    })
+
+
+def _matches_search(name, search):
+    if not search:
+        return True
+    if search in select_pets.normalize(name):
+        return True
+    needle = search.upper()
+    return any(needle in number.upper() for number in TASK_IDS[name])
 
 
 def _select_all_tree_rows(tree):
@@ -327,7 +345,7 @@ class TaskManager:
         self.search_var.trace_add('write', lambda *_args: self.refresh_tasks())
         ttk.Label(controls, text='排序').grid(row=0, column=2, padx=(0, 6))
         sort_combo = ttk.Combobox(controls, textvariable=self.sort_var, state='readonly',
-                                  values=('图鉴顺序', '宠物名称', '任务进度', '位置'), width=10)
+                                  values=('图鉴顺序', '宠物名称', '任务进度', '状态', '位置'), width=10)
         sort_combo.grid(row=0, column=3, padx=(0, 4))
         sort_combo.bind('<<ComboboxSelected>>', lambda _event: self.set_sort(self.sort_var.get()))
         self.hide_completed_check = ttk.Checkbutton(
@@ -338,16 +356,19 @@ class TaskManager:
                                                 command=self.refresh_tasks)
         self.descending_check.grid(row=0, column=5)
 
-        self.tree = ttk.Treeview(list_frame, columns=('name', 'number', 'position', 'count'), show='headings',
-                                 displaycolumns=('number', 'name', 'position', 'count'),
+        self.tree = ttk.Treeview(list_frame, columns=('name', 'number', 'status', 'position', 'count'),
+                                 show='headings',
+                                 displaycolumns=('number', 'name', 'status', 'position', 'count'),
                                  selectmode='extended', height=20)
         self.tree.heading('number', text='图鉴编号', command=lambda: self.set_sort('图鉴顺序'))
         self.tree.column('number', anchor='center', width=100)
         self.tree.heading('name', text='宠物名称', command=lambda: self.set_sort('宠物名称'))
+        self.tree.heading('status', text='状态', command=lambda: self.set_sort('状态'))
         self.tree.heading('position', text='位置', command=lambda: self.set_sort('位置'))
         self.tree.heading('count', text='本地累计次数', command=lambda: self.set_sort('任务进度'))
-        self.tree.column('name', anchor='w', width=250)
-        self.tree.column('position', anchor='center', width=140)
+        self.tree.column('name', anchor='w', width=220)
+        self.tree.column('status', anchor='center', width=100)
+        self.tree.column('position', anchor='center', width=120)
         self.tree.column('count', anchor='center', width=100)
         scrollbar = ttk.Scrollbar(list_frame, orient='vertical', command=self.tree.yview)
         self.tree.configure(yscrollcommand=scrollbar.set)
@@ -1793,7 +1814,8 @@ class TaskManager:
             return
         self.clear_task_editor()
         self.refresh_tasks()
-        self.status_var.set(f'已保存任务，位置为{_location_text(location)}。')
+        saved_location = _location_text(location) or '空'
+        self.status_var.set(f'已保存任务，位置为{saved_location}。')
 
     def apply_task_edit(self):
         self.create_task()
@@ -1861,7 +1883,7 @@ class TaskManager:
         names = [name for name in TASK_IDS if name in self.progress]
         search = select_pets.normalize(self.search_var.get().strip())
         if search:
-            names = [name for name in names if search in select_pets.normalize(name)]
+            names = [name for name in names if _matches_search(name, search)]
         if self.hide_completed_var.get():
             names = [name for name in names if self.progress.get(name, 0) < select_pets.GOAL]
         if self.sort_var.get() == '宠物名称':
@@ -1869,9 +1891,17 @@ class TaskManager:
         elif self.sort_var.get() == '任务进度':
             names.sort(key=lambda name: (self.progress.get(name, 0), name),
                        reverse=self.descending_var.get())
+        elif self.sort_var.get() == '状态':
+            order = {pet_store.STATUS_LOCKED: 0, pet_store.STATUS_UNOWNED: 1, pet_store.STATUS_OWNED: 2}
+            names.sort(key=lambda name: (
+                order[_task_status(name, _record_location(indexed_by_name.get(name)), catalog_unlocked)],
+                name,
+            ), reverse=self.descending_var.get())
         elif self.sort_var.get() == '位置':
             names.sort(key=lambda name: (
-                _record_location(indexed_by_name.get(name))
+                (_record_location(indexed_by_name.get(name))
+                 if _task_status(name, _record_location(indexed_by_name.get(name)), catalog_unlocked)
+                 == pet_store.STATUS_OWNED else None)
                 or (pet_initializer.PAGE_LIMIT + 1, GRID_ROWS + 1, GRID_COLUMNS + 1), name,
             ), reverse=self.descending_var.get())
         self.tree.delete(*self.tree.get_children())
@@ -1882,13 +1912,15 @@ class TaskManager:
             self._slot_names[iid] = name
             self._slot_records[iid] = indexed_by_name.get(name)
             location = _record_location(self._slot_records[iid])
-            locked = catalog_unlocked.get(name) is False
-            position = '未解锁图鉴' if locked else _location_text(location)
-            tags = ('locked',) if locked else (('unowned',) if location is None else ())
+            status = _task_status(name, location, catalog_unlocked)
+            position = _location_text(location) if status == pet_store.STATUS_OWNED else ''
+            tags = ('locked',) if status == pet_store.STATUS_LOCKED else (
+                ('unowned',) if status == pet_store.STATUS_UNOWNED else ())
             self.tree.insert('', 'end', iid=iid,
                              values=(
                                  name,
                                  '/'.join(TASK_IDS[name]),
+                                 status,
                                  position,
                                  f'{self.progress.get(name, 0)}/{select_pets.GOAL}',
                              ),
@@ -2009,8 +2041,10 @@ class TaskManager:
             visible_order = [self.tree.item(iid, 'values')[0] for iid in self.tree.get_children()]
             indexed_names = {select_pets.normalize(record['name']) for record in index['records']
                              if record['page'] <= self.settings['max_pages']}
+            catalog_unlocked = pet_store.load_pet_data(PROGRESS_PATH).get('catalog_unlocked') or {}
             targets = [select_pets.normalize(name) for name in visible_order
                        if select_pets.normalize(name) in indexed_names
+                       and catalog_unlocked.get(select_pets.normalize(name)) is not False
                        and self.progress.get(select_pets.normalize(name), 0) < select_pets.GOAL]
         except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
             messagebox.showerror('初始化数据无效', str(error), parent=self.root)

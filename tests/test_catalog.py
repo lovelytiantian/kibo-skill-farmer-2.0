@@ -1,7 +1,6 @@
 import tempfile
 import tkinter as tk
 import unittest
-import uuid
 from pathlib import Path
 from unittest.mock import patch
 
@@ -136,7 +135,10 @@ class CatalogStoreTests(unittest.TestCase):
         self.assertEqual(by_name['小芽狐']['progress'], 7)
         self.assertEqual(by_name['小芽狐']['page'], 1)
         self.assertTrue(by_name['小芽狐']['unlocked'])
+        self.assertEqual(by_name['小芽狐']['status'], '已拥有')
         self.assertFalse(by_name['糖啾啾']['unlocked'])
+        self.assertEqual(by_name['糖啾啾']['status'], '未解锁图鉴')
+        self.assertEqual(by_name['蓬尾狐']['status'], '未拥有')
         self.assertNotIn('page', by_name['糖啾啾'])
 
     def test_initialize_rewrites_split_catalog_without_changing_loaded_views(self):
@@ -186,12 +188,11 @@ class CatalogStoreTests(unittest.TestCase):
         self.assertNotIn('tasks', stored)
         self.assertEqual(pet_store.load_index(pet_store.scan_draft_path(self.path))['records'][1]['name'], '')
 
-    def test_catalog_draft_round_trip(self):
-        entries = [{'number': '001', 'name': '小芽狐', 'status': 'ok', 'progress': 3}]
-        scan_id = uuid.uuid4()
-        pet_store.save_catalog_draft(self.path, 'Test', (1920, 1080), entries, scan_id)
-        loaded = pet_store.load_catalog_draft(pet_store.catalog_draft_path(self.path, scan_id))
-        self.assertEqual(loaded['entries'], entries)
+    def test_initialize_writes_status_for_the_fixed_catalog(self):
+        stored = pet_store.read_json(self.path)
+        self.assertEqual({task['status'] for task in stored['tasks']}, {'未拥有'})
+        self.assertFalse(hasattr(pet_store, 'save_catalog_draft'))
+        self.assertFalse(hasattr(pet_store, 'load_catalog_draft'))
 
 
 class CatalogUiTests(unittest.TestCase):
@@ -208,6 +209,16 @@ class CatalogUiTests(unittest.TestCase):
         self.addCleanup(root.destroy)
         self.manager = task_manager.TaskManager(root)
 
+    def test_search_matches_catalog_number(self):
+        self.manager.search_var.set('011A')
+        self.manager.refresh_tasks()
+        names = [self.manager._slot_names[iid] for iid in self.manager.tree.get_children()]
+        self.assertEqual(names, ['糖啾啾'])
+        self.manager.search_var.set('012')
+        self.manager.refresh_tasks()
+        names = [self.manager._slot_names[iid] for iid in self.manager.tree.get_children()]
+        self.assertEqual(names, ['苗鸡'])
+
     def test_locked_catalog_outranks_unowned_location(self):
         data = pet_store.load_pet_data(self.path)
         data['catalog_unlocked'] = {'糖啾啾': False}
@@ -215,9 +226,11 @@ class CatalogUiTests(unittest.TestCase):
         self.manager.refresh_tasks()
         row = next(iid for iid, name in self.manager._slot_names.items() if name == '糖啾啾')
         self.assertEqual(self.manager.tree.item(row, 'values')[2], '未解锁图鉴')
+        self.assertEqual(self.manager.tree.item(row, 'values')[3], '')
         self.assertEqual(tuple(self.manager.tree.item(row, 'tags')), ('locked',))
         other = next(iid for iid, name in self.manager._slot_names.items() if name == '小芽狐')
         self.assertEqual(self.manager.tree.item(other, 'values')[2], '未拥有')
+        self.assertEqual(self.manager.tree.item(other, 'values')[3], '')
 
     def test_catalog_calibration_window_uses_saved_preview_and_regions(self):
         regions_path = self.directory / 'catalog_regions.json'
@@ -256,9 +269,10 @@ class CatalogUiTests(unittest.TestCase):
         self.assertEqual(data['progress']['小芽狐'], 4)
         self.assertFalse(data['catalog_unlocked']['糖啾啾'])
         fox = next(iid for iid, name in self.manager._slot_names.items() if name == '小芽狐')
-        self.assertEqual(self.manager.tree.item(fox, 'values')[3], '4/50')
+        self.assertEqual(self.manager.tree.item(fox, 'values')[4], '4/50')
         row = next(iid for iid, name in self.manager._slot_names.items() if name == '糖啾啾')
         self.assertEqual(self.manager.tree.item(row, 'values')[2], '未解锁图鉴')
+        self.assertEqual(self.manager.tree.item(row, 'values')[3], '')
         self.assertIsNone(self.manager.preview)
 
     def test_import_preview_keeps_catalog_names_without_hide_existing_filter(self):
@@ -413,7 +427,7 @@ class CatalogScanTests(unittest.TestCase):
         self.assertEqual(by_number['001']['status'], 'ok')
         self.assertEqual(by_number['001']['progress'], 50)
         self.assertEqual(fixture['clicks'].count('card'), 18)
-        self.assertFalse(pet_store.catalog_draft_path(fixture['path']).exists())
+        self.assertFalse(list(fixture['path'].parent.glob('*.catalog.draft.json')))
         data = pet_store.load_pet_data(fixture['path'])
         self.assertEqual(data['progress']['小芽狐'], 50)
         self.assertEqual(data['progress']['糖啾啾'], 0)

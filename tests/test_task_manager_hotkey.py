@@ -10,7 +10,7 @@ import task_manager
 class TaskManagerHotkeyTests(unittest.TestCase):
     def test_task_position_text_shows_unset_when_location_missing(self):
         self.assertIsNone(task_manager._record_location(None))
-        self.assertEqual(task_manager._location_text(None), '未拥有')
+        self.assertEqual(task_manager._location_text(None), '')
         self.assertEqual(task_manager._location_text((2, 5, 3)), '2号5行3列')
 
     def test_settings_keep_all_existing_groups_and_initialization_delays(self):
