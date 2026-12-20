@@ -420,14 +420,17 @@ class TaskManager:
                                       style='MainSection.TLabelframe')
         self.script_frame = script_frame
         script_frame.grid(row=5, column=1, sticky='ew', pady=(0, 8))
-        script_frame.columnconfigure(2, weight=1)
+        script_frame.columnconfigure(3, weight=1)
+        self.script_settings_button = ttk.Button(
+            script_frame, text='设置脚本', command=self.open_script_settings)
+        self.script_settings_button.grid(row=0, column=0, padx=(0, 6))
         self.start_button = ttk.Button(script_frame, text='开始脚本', command=self.start_task)
-        self.start_button.grid(row=0, column=0, padx=(0, 6))
+        self.start_button.grid(row=0, column=1, padx=6)
         self.start_button.configure(state='disabled')
         self.exit_button = ttk.Button(script_frame, text='停止脚本', command=self.stop_task, state='disabled')
-        self.exit_button.grid(row=0, column=1, padx=6)
+        self.exit_button.grid(row=0, column=2, padx=6)
         self.smart_button = ttk.Checkbutton(script_frame, text='智能匹配', variable=self.smart_match_var)
-        self.smart_button.grid(row=0, column=3, sticky='e')
+        self.smart_button.grid(row=0, column=4, sticky='e')
 
         bottom = ttk.Frame(outer)
         bottom.grid(row=6, column=1, sticky='ew')
@@ -1000,6 +1003,130 @@ class TaskManager:
         region_dialog.lift()
         region_dialog.update_idletasks()
 
+    def open_script_settings(self):
+        if self.process is not None:
+            return
+        defaults = self.load_settings()
+        for key, value in defaults.items():
+            self.settings.setdefault(key, value)
+        dialog = tk.Toplevel(self.root)
+        dialog.withdraw()
+        dialog.title('设置脚本')
+        dialog.transient(self.root)
+        shell = ttk.Frame(dialog)
+        shell.pack(fill='both', expand=True)
+        shell.rowconfigure(0, weight=1)
+        shell.columnconfigure(0, weight=1)
+        canvas = tk.Canvas(shell, highlightthickness=0)
+        scrollbar = ttk.Scrollbar(shell, orient='vertical', command=canvas.yview)
+        canvas.configure(yscrollcommand=scrollbar.set)
+        canvas.grid(row=0, column=0, sticky='nsew')
+        scrollbar.grid(row=0, column=1, sticky='ns')
+        footer = ttk.Frame(shell, padding=(16, 8))
+        footer.grid(row=1, column=0, columnspan=2, sticky='ew')
+        footer.columnconfigure(0, weight=1)
+        frame = ttk.Frame(canvas, padding=16)
+        frame.columnconfigure(3, weight=1)
+        frame_id = canvas.create_window((0, 0), window=frame, anchor='nw')
+        frame.bind('<Configure>', lambda _event: canvas.configure(scrollregion=canvas.bbox('all')))
+        canvas.bind('<Configure>', lambda event: canvas.itemconfigure(frame_id, width=event.width))
+        selection_fields = (
+            ('window_activation_delay', '窗口激活等待'),
+            ('page_turn_interval', '翻页等待'),
+            ('pet_scroll_duration', '滚轮时间'),
+            ('selection_delay', '到页刷新等待'),
+            ('pet_scroll_down_delay', '下滚刷新等待'),
+        )
+        challenge_fields = (
+            ('entry_delay', '入场等待'),
+            ('forward_duration', '前进时长'),
+            ('shift_tap_interval', 'Shift 双按间隔'),
+            ('slot_switch_delay', '切换等待'),
+            ('q_repeat_interval', 'Q 连按间隔'),
+            ('interface_load_delay', '界面加载延迟'),
+            ('esc_retry_interval', 'Esc 重试间隔'),
+            ('esc_retry_count', 'Esc 最大尝试次数'),
+            ('ocr_poll_interval', '画面检查间隔'),
+            ('ocr_wait_timeout', '画面等待超时'),
+        )
+        timing_frame = ttk.Frame(frame)
+        timing_frame.grid(row=0, column=0, columnspan=4, sticky='ew')
+        delay_vars = {}
+        for column, (title, fields) in enumerate((
+            ('选择奇波相关延迟', selection_fields),
+            ('游戏中延迟', challenge_fields),
+        )):
+            timing_frame.columnconfigure(column, weight=1, uniform='timing')
+            fields_frame = ttk.LabelFrame(timing_frame, text=f'{title}（秒）', padding=8)
+            fields_frame.grid(row=0, column=column, sticky='nsew', padx=4)
+            for row, (key, label) in enumerate(fields):
+                delay_vars[key] = tk.StringVar(value=str(self.settings[key]))
+                ttk.Label(fields_frame, text=label).grid(row=row, column=0, sticky='w', padx=(0, 8), pady=3)
+                ttk.Entry(fields_frame, textvariable=delay_vars[key], width=7).grid(row=row, column=1, sticky='w')
+        image_confidence_frame = ttk.Frame(frame)
+        image_confidence_frame.grid(row=1, column=0, columnspan=4, sticky='w', pady=(8, 4))
+        ttk.Label(image_confidence_frame, text='界面图片匹配置信度（0～1）').pack(side='left', padx=(0, 8))
+        image_confidence_var = tk.StringVar(value=str(self.settings['image_match_confidence']))
+        ttk.Entry(image_confidence_frame, textvariable=image_confidence_var, width=8).pack(side='left')
+        hotkey_frame = ttk.Frame(frame)
+        hotkey_frame.grid(row=2, column=0, columnspan=4, sticky='w', pady=(4, 10))
+        ttk.Label(hotkey_frame, text='强制停止快捷键').pack(side='left', padx=(0, 8))
+        hotkey_var = tk.StringVar(value=self.settings['stop_hotkey'])
+        ttk.Entry(hotkey_frame, textvariable=hotkey_var, width=18).pack(side='left')
+        debug_var = tk.BooleanVar(value=self.settings['debug'])
+        ttk.Checkbutton(hotkey_frame, text='debug（生成 OCR 日志和裁剪图片）',
+                        variable=debug_var).pack(side='left', padx=(14, 0))
+
+        def save():
+            try:
+                delays = {
+                    key: int(var.get()) if key == 'esc_retry_count' else float(var.get())
+                    for key, var in delay_vars.items()
+                }
+                if any(
+                    (not select_pets.valid_delay(key, delay) if key != 'esc_retry_count'
+                     else delay < 1)
+                    for key, delay in delays.items()
+                ):
+                    raise ValueError
+            except ValueError:
+                messagebox.showwarning(
+                    '设置无效', select_pets.DELAY_VALIDATION_MESSAGE, parent=dialog)
+                return
+            try:
+                stop_hotkey = hotkey_var.get().strip()
+                _parse_hotkey(stop_hotkey)
+                image_match_confidence = float(image_confidence_var.get())
+                if not math.isfinite(image_match_confidence) or not 0 <= image_match_confidence <= 1:
+                    raise ValueError('界面图片匹配置信度必须在 0 到 1 之间。')
+            except ValueError as error:
+                messagebox.showwarning('设置无效', str(error), parent=dialog)
+                return
+            settings = {
+                **self.settings, **delays, 'stop_hotkey': stop_hotkey,
+                'debug': debug_var.get(), 'image_match_confidence': image_match_confidence,
+            }
+            try:
+                user_data.save_settings(settings, user_data.SETTINGS_PATH)
+            except (OSError, ValueError) as error:
+                messagebox.showerror('无法保存设置', str(error), parent=dialog)
+                return
+            self.settings = settings
+            dialog.destroy()
+
+        ttk.Button(footer, text='取消', command=dialog.destroy).grid(row=0, column=1, padx=(0, 8))
+        ttk.Button(footer, text='保存并退出', command=save).grid(row=0, column=2)
+        dialog.update_idletasks()
+        screen_width = dialog.winfo_screenwidth()
+        screen_height = dialog.winfo_screenheight()
+        width = min(frame.winfo_reqwidth() + scrollbar.winfo_reqwidth() + 16, screen_width - 40)
+        height = min(frame.winfo_reqheight() + footer.winfo_reqheight() + 28, screen_height - 90)
+        dialog.minsize(width, height)
+        dialog.geometry(f'{width}x{height}')
+        dialog.deiconify()
+        calibration.place_over_parent(dialog, self.root)
+        dialog.lift()
+
     def open_warehouse_scan_settings(self):
         defaults = self.load_settings()
         for key, value in defaults.items():
@@ -1407,7 +1534,8 @@ class TaskManager:
         self.start_button.configure(state='disabled' if running or not self.index_valid else 'normal')
         for button in (self.catalog_calibrate_button, self.catalog_scan_settings_button,
                        self.catalog_scan_button, self.warehouse_calibrate_button,
-                       self.warehouse_scan_settings_button, self.warehouse_scan_button):
+                       self.warehouse_scan_settings_button, self.warehouse_scan_button,
+                       self.script_settings_button):
             button.configure(state='disabled' if running else 'normal')
         self.window_combo.configure(state='disabled' if running else 'readonly')
         self._update_new_task_button()

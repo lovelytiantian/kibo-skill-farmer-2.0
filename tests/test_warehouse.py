@@ -163,9 +163,11 @@ class WarehouseTests(unittest.TestCase):
                  manager.start_button]
         self.assertEqual([y(w) for w in order], sorted(y(w) for w in order))
         self.assertEqual(manager.script_frame.cget('text'), '5. 脚本运行')
+        self.assertEqual(manager.script_settings_button.cget('text'), '设置脚本')
         self.assertEqual(manager.start_button.cget('text'), '开始脚本')
         self.assertEqual(manager.exit_button.cget('text'), '停止脚本')
         self.assertLess(abs(manager.start_button.winfo_rooty() - manager.smart_button.winfo_rooty()), 8)
+        self.assertLess(manager.script_settings_button.winfo_rootx(), manager.start_button.winfo_rootx())
         self.assertLess(manager.start_button.winfo_rootx(), manager.exit_button.winfo_rootx())
         self.assertLess(manager.exit_button.winfo_rootx(), manager.smart_button.winfo_rootx())
         self.assertLess(manager.mascot_label.winfo_rootx(), manager.window_combo.winfo_rootx())
@@ -227,7 +229,8 @@ class WarehouseTests(unittest.TestCase):
             manager._set_running(running, '')
             for button in (manager.catalog_calibrate_button, manager.catalog_scan_settings_button,
                            manager.catalog_scan_button, manager.warehouse_calibrate_button,
-                           manager.warehouse_scan_settings_button, manager.warehouse_scan_button):
+                           manager.warehouse_scan_settings_button, manager.warehouse_scan_button,
+                           manager.script_settings_button):
                 self.assertEqual(button.instate(['disabled']), running)
 
     def test_warehouse_scan_settings_replaces_old_settings_dialog(self):
@@ -268,6 +271,59 @@ class WarehouseTests(unittest.TestCase):
         self.assertLess(dialog.winfo_height(), 750)
         self.assert_dialog_over_parent(manager.root, dialog)
         dialog.destroy()
+
+    def test_script_settings_edits_challenge_delays(self):
+        manager = self.make_manager()
+        manager.root.deiconify()
+        manager.root.update()
+        manager.script_settings_button.invoke()
+        dialog = next(window for window in manager.root.winfo_children()
+                      if isinstance(window, tk.Toplevel) and window.winfo_exists())
+        self.assertEqual(dialog.title(), '设置脚本')
+
+        def texts(widget):
+            found = []
+            try:
+                found.append(str(widget.cget('text')))
+            except tk.TclError:
+                pass
+            for child in widget.winfo_children():
+                found += texts(child)
+            return found
+
+        labels = texts(dialog)
+        self.assertIn('选择奇波相关延迟（秒）', labels)
+        self.assertIn('游戏中延迟（秒）', labels)
+        self.assertIn('入场等待', labels)
+        self.assertIn('前进时长', labels)
+        self.assertIn('Esc 最大尝试次数', labels)
+        self.assertIn('界面图片匹配置信度（0～1）', labels)
+        entry_delay = None
+        save_button = None
+
+        def collect(widget):
+            nonlocal entry_delay, save_button
+            try:
+                if str(widget.cget('text')) == '入场等待':
+                    row = widget.grid_info()['row']
+                    parent = widget.master
+                    entry_delay = next(
+                        child for child in parent.winfo_children()
+                        if isinstance(child, ttk.Entry) and child.grid_info().get('row') == row)
+                if isinstance(widget, ttk.Button) and widget.cget('text') == '保存并退出':
+                    save_button = widget
+            except tk.TclError:
+                pass
+            for child in widget.winfo_children():
+                collect(child)
+
+        collect(dialog)
+        entry_delay.delete(0, 'end')
+        entry_delay.insert(0, '0.45')
+        save_button.invoke()
+        self.assertEqual(manager.settings['entry_delay'], 0.45)
+        self.assertEqual(user_data.read_json(self.directory / 'settings.json')['entry_delay'], 0.45)
+        self.assertFalse(dialog.winfo_exists())
 
     def test_warehouse_scan_button_starts_without_dialog_and_calibration_uses_screenshot_editor(self):
         manager = self.make_manager()
