@@ -4,7 +4,7 @@ SCRIPTS = [
     'desktop.py', 'task_manager.py', 'ocr_region_check.py', 'pet_initializer.py',
     'select_pets.py', 'ocr_config.py', 'ocr_check.py', 'user_data.py', 'migration.py',
     'pet_store.py', 'pet_catalog.py', 'warehouse_ui.py', 'catalog_ocr.py', 'catalog_scan.py',
-    'log_retention.py', 'elevate.py', 'bootstrap.py', 'launch.py', 'app.py',
+    'log_retention.py', 'elevate.py', 'bootstrap.py', 'launch.py', 'app.py', 'uninstall.py',
     'windows-lock.json',
 ]
 TEMPLATES = [

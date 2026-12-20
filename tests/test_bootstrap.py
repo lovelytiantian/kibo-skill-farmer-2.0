@@ -98,6 +98,22 @@ class BootstrapTests(unittest.TestCase):
         python.write_bytes(b'changed')
         self.assertIsNone(bootstrap.installed(self.root, 'cpu'))
 
+    def test_uninstall_removes_runtime_but_keeps_user_progress(self):
+        runtime = self.root / 'runtime'
+        env = runtime / 'env-old'
+        python = bootstrap.interpreter(env)
+        python.parent.mkdir(parents=True)
+        python.write_bytes(b'cpu')
+        (runtime / 'cpu.json').write_text('{}', encoding='utf-8')
+        (runtime / 'cache').mkdir()
+        progress = self.root / 'pet_data.json'
+        progress.write_text('{"keep": true}', encoding='utf-8')
+        removed, failed = bootstrap.uninstall_runtime(runtime)
+        self.assertFalse(failed)
+        self.assertFalse(runtime.exists())
+        self.assertTrue(progress.is_file())
+        self.assertIn('env-old', removed)
+
     def test_successful_install_removes_unused_runtimes_and_cache(self):
         active = self.root / 'env-old'
         gpu = self.root / 'env-gpu'

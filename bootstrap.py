@@ -359,6 +359,45 @@ def prune_after_install(root, log):
         log('已删除旧的运行环境和下载缓存。')
 
 
+def saved_install_root():
+    try:
+        saved = read_json(SETTINGS)
+    except (OSError, ValueError):
+        saved = {}
+    if isinstance(saved, dict) and saved.get('path'):
+        return Path(saved['path'])
+    return USER_DIR / 'runtime'
+
+
+def uninstall_runtime(root):
+    """Remove the private Python runtime, models, and pip packages. Keep user progress."""
+    root = Path(root)
+    if not root.is_absolute():
+        raise ValueError('卸载路径必须是绝对路径。')
+    removed = []
+    failed = []
+    targets = []
+    if root.is_dir():
+        targets.extend(sorted(root.glob('env-*')))
+        targets.extend(root / name for name in ('cache', 'cpu.json', 'gpu.json') if (root / name).exists())
+    for path in targets:
+        try:
+            if path.is_dir():
+                shutil.rmtree(path)
+            else:
+                path.unlink()
+            removed.append(path.name)
+        except OSError:
+            failed.append(path.name)
+    if root.is_dir() and not any(root.iterdir()):
+        try:
+            root.rmdir()
+            removed.append(root.name)
+        except OSError:
+            failed.append(root.name)
+    return removed, failed
+
+
 def install(root, device, source, log, job=None, progress=None):
     job = job or Job()
     if check_target(root, device) < MIN_GIB[device]:
