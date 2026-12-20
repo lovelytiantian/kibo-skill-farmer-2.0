@@ -20,7 +20,6 @@ HINTS = {
     'browse': '选择运行环境的保存位置。建议选一个空文件夹，方便以后查找或删除。',
     'install': '下载并安装本程序需要的运行文件。安装成功后会删除旧的运行环境和下载缓存。失败或取消时，已下载的文件会保留以便重试。',
     'check': '查看当前文件夹里是否已经安装完成，并用一张样例图片测试文字识别。不会操作游戏。',
-    'open': '打开奇波助手主窗口。需要先完成安装并通过检查。日常使用也可以直接双击「奇波助手.exe」。',
     'pause': '暂停当前下载或检查。已经下载好的文件会保留，之后可以继续。',
     'resume': '从暂停的地方继续。',
     'cancel': '停止当前操作。未完成的安装会被清理，已经下载好的文件会保留。',
@@ -108,8 +107,6 @@ class Launcher:
         self.pause.pack(side='left')
         self.cancel = ttk.Button(actions, text='取消', command=self.cancel_job)
         self.cancel.pack(side='left', padx=(10, 0))
-        self.open = ttk.Button(actions, text='打开奇波助手', command=lambda: self.start('open'))
-        self.open.pack(side='right')
         footer = ttk.Label(root, textvariable=self.hint, anchor='w', padding=(16, 8),
                            relief='sunken', wraplength=740, justify='left')
         footer.pack(fill='x', side='bottom')
@@ -118,7 +115,6 @@ class Launcher:
         self._bind_hint(self.test, 'check')
         self._bind_hint(self.pause, 'pause')
         self._bind_hint(self.cancel, 'cancel')
-        self._bind_hint(self.open, 'open')
         self._bind_hint(self.sources, 'source')
         self._bind_hint(self.devices, 'device')
         self._bind_hint(self.entry, 'path')
@@ -159,7 +155,6 @@ class Launcher:
         if self.busy:
             return
         self.ready = None
-        self.open.configure(state='disabled')
         self._set_status('选择安装位置后，请先安装运行环境，或检查是否已经装好。')
         device = self.device.get()
         try:
@@ -170,9 +165,6 @@ class Launcher:
 
     def close(self):
         if self.busy:
-            if self.action == 'open':
-                messagebox.showinfo('正在运行', '请先关闭奇波助手主窗口。', parent=self.root)
-                return
             if messagebox.askyesno('取消并关闭', '当前操作还没完成。要取消并关闭吗？', parent=self.root):
                 self.cancel_job()
             return
@@ -184,15 +176,13 @@ class Launcher:
             widget.configure(state=idle)
         for widget in (self.sources, self.devices):
             widget.configure(state='disabled' if busy else 'readonly')
-        work = busy and self.action != 'open'
-        self.pause.configure(state='normal' if work else 'disabled')
-        self.cancel.configure(state='normal' if work else 'disabled')
+        self.pause.configure(state='normal' if busy else 'disabled')
+        self.cancel.configure(state='normal' if busy else 'disabled')
         if not busy:
             self.pause.configure(text='暂停')
-            self.open.configure(state='normal' if self.ready else 'disabled')
 
     def toggle_pause(self):
-        if not self.job or not self.busy or self.action == 'open':
+        if not self.job or not self.busy:
             return
         if self.job.paused():
             self.job.resume()
@@ -204,7 +194,7 @@ class Launcher:
             self._set_status('已暂停。下载会马上停住；如果正在安装组件，会在这一步结束后暂停。')
 
     def cancel_job(self):
-        if self.job and self.busy and self.action != 'open':
+        if self.job and self.busy:
             self._set_status('正在取消…')
             self.job.cancel()
 
@@ -215,13 +205,9 @@ class Launcher:
         self.action = action
         self.job = bootstrap.Job()
         self._set_busy_controls(True)
-        self._set_status({'check': '正在检查是否已经安装…', 'install': '正在安装运行环境…',
-                          'open': '奇波助手运行中'}[action])
-        if action != 'open':
-            self.progress['value'] = 0
-            self.percent.set('0%')
-        if action == 'open':
-            self.root.withdraw()
+        self._set_status({'check': '正在检查是否已经安装…', 'install': '正在安装运行环境…'}[action])
+        self.progress['value'] = 0
+        self.percent.set('0%')
         args = (action, Path(self.path.get()), self.device.get(), self.source.get(), self.job)
         threading.Thread(target=self.work, args=args, daemon=True).start()
         self.root.after(100, self.poll)
@@ -242,14 +228,11 @@ class Launcher:
                 if not runtime:
                     self.events.put(('done', (None, '还没有安装好。请先点击“安装运行环境”，或换一个已经装过的文件夹。')))
                     return
-                if action == 'open' and runtime == self.ready:
-                    # Keep the one-file EXE (and its extracted scripts) alive until exit.
-                    bootstrap.run(runtime, device, ['desktop.py'])
-                else:
-                    progress(20, '正在检查文字识别…')
-                    bootstrap.check_ocr(runtime, device, log, job, progress)
+                progress(20, '正在检查文字识别…')
+                bootstrap.check_ocr(runtime, device, log, job, progress)
             user_data.write_json(bootstrap.SETTINGS, {'path': str(path), 'device': device, 'source': source})
-            self.events.put(('done', (runtime, '安装检查已通过，可以打开奇波助手。')))
+            done = '安装完毕，请自行打开「奇波助手.exe」。' if action == 'install' else '安装检查已通过，请自行打开「奇波助手.exe」。'
+            self.events.put(('done', (runtime, done, action)))
         except bootstrap.Cancelled:
             self.events.put(('cancelled', None))
         except Exception as error:
@@ -285,7 +268,7 @@ class Launcher:
                 self.ready = None
                 message = '已取消。已经下载好的文件还在，可以再次安装或检查。'
             else:
-                self.ready, message = value
+                self.ready, message, finished = value if len(value) == 3 else (*value, None)
             self.busy = False
             self.action = None
             self.job = None
@@ -298,7 +281,12 @@ class Launcher:
                 self.percent.set('0%')
             self._set_status(message)
             self._set_busy_controls(False)
-            self.root.deiconify()
+            if self.ready and finished == 'install':
+                messagebox.showinfo(
+                    '安装完毕',
+                    '运行环境已经安装完成。请关闭本窗口，然后双击「奇波助手.exe」打开主界面。',
+                    parent=self.root,
+                )
             return
         self.root.after(100, self.poll)
 
