@@ -141,6 +141,34 @@ class CatalogStoreTests(unittest.TestCase):
         self.assertEqual(by_name['蓬尾狐']['status'], '未拥有')
         self.assertNotIn('page', by_name['糖啾啾'])
 
+    def test_warehouse_sync_marks_found_locked_or_unowned_pets_owned(self):
+        pet_store.commit_catalog_scan(self.path, [
+            {'number': '011A', 'name': '糖啾啾', 'status': 'locked', 'progress': 0},
+        ])
+        before = {task['name']: task for task in pet_store.read_json(self.path)['tasks']}
+        self.assertEqual(before['糖啾啾']['status'], '未解锁图鉴')
+        self.assertEqual(before['小芽狐']['status'], '未拥有')
+        pet_store.commit_scan(self.path, {'title': 'Test', 'client_width': 1920, 'client_height': 1080}, [
+            {'name': '糖啾啾', 'id': 'locked', 'page': 2, 'row': 3, 'column': 4,
+             'viewport': 'top', 'scan_order': 0},
+            {'name': '小芽狐', 'id': 'unowned', 'page': 1, 'row': 1, 'column': 1,
+             'viewport': 'top', 'scan_order': 1},
+        ])
+        stored = {task['name']: task for task in pet_store.read_json(self.path)['tasks']}
+        self.assertEqual(stored['糖啾啾']['status'], '已拥有')
+        self.assertTrue(stored['糖啾啾']['unlocked'])
+        self.assertEqual(
+            (stored['糖啾啾']['page'], stored['糖啾啾']['row'], stored['糖啾啾']['column']),
+            (2, 3, 4),
+        )
+        self.assertEqual(stored['小芽狐']['status'], '已拥有')
+        self.assertEqual(
+            (stored['小芽狐']['page'], stored['小芽狐']['row'], stored['小芽狐']['column']),
+            (1, 1, 1),
+        )
+        self.assertEqual(stored['蓬尾狐']['status'], '未拥有')
+        self.assertNotIn('page', stored['蓬尾狐'])
+
     def test_initialize_rewrites_split_catalog_without_changing_loaded_views(self):
         pet_store.commit_scan(self.path, {'title': 'Test', 'client_width': 1920, 'client_height': 1080}, [
             {'name': '小芽狐', 'id': 'a', 'page': 1, 'row': 1, 'column': 1,
@@ -284,6 +312,19 @@ class CatalogUiTests(unittest.TestCase):
         other = next(iid for iid, name in self.manager._slot_names.items() if name == '小芽狐')
         self.assertEqual(self.manager.tree.item(other, 'values')[2], '未拥有')
         self.assertEqual(self.manager.tree.item(other, 'values')[3], '')
+
+    def test_warehouse_sync_shows_owned_location_for_previously_locked_pet(self):
+        data = pet_store.load_pet_data(self.path)
+        data['catalog_unlocked'] = {'糖啾啾': False}
+        pet_store.save_pet_data(self.path, data)
+        pet_store.commit_scan(self.path, {'title': 'Test', 'client_width': 1920, 'client_height': 1080}, [
+            {'name': '糖啾啾', 'id': 'a', 'page': 2, 'row': 3, 'column': 4,
+             'viewport': 'top', 'scan_order': 0},
+        ])
+        self.manager.refresh_tasks()
+        row = next(iid for iid, name in self.manager._slot_names.items() if name == '糖啾啾')
+        self.assertEqual(self.manager.tree.item(row, 'values')[2], '已拥有')
+        self.assertEqual(self.manager.tree.item(row, 'values')[3], '2号3行4列')
 
     def test_catalog_calibration_window_uses_saved_preview_and_regions(self):
         regions_path = self.directory / 'catalog_regions.json'

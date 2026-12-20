@@ -362,6 +362,10 @@ def commit_scan(path, window, records):
         ordered.append(dict(record, name=name, scan_order=len(ordered)))
     if not names:
         raise ValueError('草稿没有有效名称，不能清空仓库。')
+    unlocked = dict(data.get('catalog_unlocked') or {})
+    for name in names:
+        unlocked[name] = True
+    data['catalog_unlocked'] = unlocked
     data.update(_index_fields(window['title'], (window['client_width'], window['client_height']), ordered))
     _validate_index(data)
     save_pet_data(path, data)
