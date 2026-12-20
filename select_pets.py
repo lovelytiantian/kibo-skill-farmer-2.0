@@ -2,7 +2,6 @@
 
 import argparse
 import logging
-import json
 import math
 import re
 import subprocess
@@ -12,7 +11,6 @@ import time
 from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 
 import pydirectinput as pyinput
 import pyautogui as pag
@@ -20,14 +18,17 @@ import numpy as np
 from PIL import Image, ImageOps
 
 import ocr_region_check as calibration
+import user_data
+from migration import initialize_user_data
 from ocr_config import DEFAULT_PET_NAME_CONFIDENCE, create_cnocr_engine
+from pet_store import (COLUMNS, GOAL, load_index, load_pet_data, load_progress,
+                       normalize, save_pet_data, save_progress)
 
 
-GOAL = 50
 DEFAULT_PAGE_TURN_INTERVAL = 0.1
 DEFAULT_PET_SCROLL_DURATION = 0.5
 DEFAULT_IMAGE_MATCH_CONFIDENCE = 0.8
-IMAGE_ASSET_DIR = calibration.ROOT / 'src'
+IMAGE_ASSET_DIR = user_data.RESOURCE_DIR / 'src'
 
 
 class ImageMatchTimeoutError(RuntimeError):
@@ -85,20 +86,14 @@ def scroll_pet_list(scroll_function, duration=DEFAULT_PET_SCROLL_DURATION, *, sl
             sleep(interval)
 
 
-COLUMNS = 5
 CHINESE = re.compile(r'[\u3400-\u9fff]')
 NAME = re.compile(r'[\u3400-\u9fff·・]+')
-PREFIXES = re.compile(r'^(?:(?:异色|星彩))+')
-PROGRESS_PATH = calibration.ROOT / 'pet_data.json'
+PROGRESS_PATH = user_data.PET_DATA_PATH
 _OCR_ENGINE = None
-DEBUG_LOG_PATH = calibration.OUT_DIR / 'challenge.log'
+DEBUG_LOG_PATH = user_data.CHALLENGE_LOG
 
 # Timing is controlled by the challenge and pet selection flows.
 pyinput.PAUSE = None
-
-
-def normalize(text):
-    return PREFIXES.sub('', ''.join(text.split()).replace('・', '·'))
 
 
 @dataclass(frozen=True)
@@ -286,7 +281,7 @@ def client_to_screen(hwnd, point):
 
 
 def load_config(path, target_size=None):
-    report = json.loads(path.read_text(encoding='utf-8-sig'))
+    report = user_data.read_json(path)
     if report.get('coordinate_space') != 'window_client_pixels':
         raise ValueError('请用窗口版标定工具重新保存选区。')
     window = report['window']
@@ -309,65 +304,6 @@ def load_config(path, target_size=None):
             raise ValueError('选区缩放后宠物列表宽度不足，无法执行 OCR。')
         width, height = target_size
     return window['title'], (width, height), regions
-
-
-def _normalize_progress(raw):
-    if not isinstance(raw, dict):
-        raise ValueError('进度文件应为宠物名称到已释放次数的 JSON 对象。')
-    progress = {}
-    for name, count in raw.items():
-        if type(count) is not int or count < 0 or not normalize(name):
-            raise ValueError(f'进度记录无效：{name}')
-        key = normalize(name)
-        progress[key] = max(progress.get(key, 0), count)
-    return progress
-
-
-def load_pet_data(path):
-    try:
-        data = json.loads(path.read_text(encoding='utf-8-sig'))
-    except FileNotFoundError:
-        data = {'schema_version': 1, 'initialized': False, 'records': [], 'progress': {}}
-        if path == PROGRESS_PATH:
-            legacy_index = calibration.OUT_DIR / 'pet_index.json'
-            legacy_progress = calibration.ROOT / 'pet_progress.json'
-            if legacy_index.exists() or legacy_progress.exists():
-                if legacy_index.exists():
-                    data.update(load_pet_data(legacy_index))
-                if legacy_progress.exists():
-                    data['progress'] = json.loads(legacy_progress.read_text(encoding='utf-8-sig'))
-                _normalize_progress(data['progress'])
-                save_pet_data(path, data)
-    if (not isinstance(data, dict) or data.get('schema_version') != 1
-            or not isinstance(data.get('records'), list)):
-        raise ValueError('宠物数据格式无效。')
-    return data
-
-
-def save_pet_data(path, data):
-    """Replace the pet data file after writing the full document."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = None
-    try:
-        with NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent,
-                                prefix=path.name + '.', suffix='.tmp', delete=False) as stream:
-            temporary = Path(stream.name)
-            json.dump(data, stream, ensure_ascii=False, indent=2)
-            stream.write('\n')
-        temporary.replace(path)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
-
-
-def load_progress(path):
-    return _normalize_progress(load_pet_data(path).get('progress', {}))
-
-
-def save_progress(path, progress):
-    data = load_pet_data(path)
-    data['progress'] = progress
-    save_pet_data(path, data)
 
 
 class Game:
@@ -823,7 +759,6 @@ def run_challenges(game, records, chosen, targets, smart, page_turn_interval, co
 
 def main():
     calibration.enable_dpi_awareness()
-    import pet_initializer
 
     parser = argparse.ArgumentParser(description='按宠物网格位置选宠并循环挑战，直到任务进度达标。')
     parser.add_argument('--regions', type=Path, default=calibration.CONFIG_PATH)
@@ -842,6 +777,7 @@ def main():
     parser.add_argument('--esc-retry-count', type=int, default=DEFAULT_ESC_RETRY_COUNT)
     args = parser.parse_args()
     try:
+        initialize_user_data()
         DEBUG_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
         logging.basicConfig(
             filename=DEBUG_LOG_PATH, filemode='a', level=logging.INFO,
@@ -867,7 +803,7 @@ def main():
         progress = load_progress(args.pet_data)
         print('正在加载 OCR 模型…', flush=True)
         ocr_engine = get_ocr_engine()
-        index = pet_initializer.load_index(args.pet_data)
+        index = load_index(args.pet_data)
         if index['window']['title'] != title:
             raise ValueError('初始化索引与区域标定窗口不匹配，请重新初始化。')
         targets = {normalize(name) for name in args.target}

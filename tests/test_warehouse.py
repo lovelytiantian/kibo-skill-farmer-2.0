@@ -1,0 +1,431 @@
+import os
+import tempfile
+import tkinter as tk
+import tkinter.font as tkfont
+import unittest
+import uuid
+from pathlib import Path
+from tkinter import ttk
+from unittest.mock import patch
+
+import desktop
+import pet_catalog
+import pet_store
+import select_pets
+import task_manager
+import user_data
+import warehouse_ui
+
+
+def grid(name):
+    return [
+        {'name': name if i == 0 else '', 'id': str(i), 'page': 1, 'row': i // 5 + 1,
+         'column': i % 5 + 1, 'viewport': 'top' if i < 20 else 'bottom', 'scan_order': i}
+        for i in range(30)
+    ]
+
+
+class WarehouseTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.path = self.directory / 'pet_data.json'
+        self.window = {'title': 'Test', 'client_width': 1920, 'client_height': 1080}
+
+    def test_catalog_keeps_numbered_species_but_combines_only_two_ocr_collisions(self):
+        self.assertEqual(len(pet_catalog.SPECIES), 216)
+        self.assertEqual(len(pet_catalog.TASK_IDS), 214)
+        self.assertEqual({k: v for k, v in pet_catalog.TASK_IDS.items() if len(v) > 1},
+                         {'苗鸡': ['012', '012A'], '菜鸡': ['013', '013A']})
+        self.assertEqual(pet_catalog.TASK_IDS['乌尔'], ['083A'])
+        self.assertEqual(pet_catalog.TASK_IDS['乌尔·狼神降临'], ['083B'])
+        self.assertEqual(list(pet_catalog.TASK_IDS)[-2:], ['绒心布里尼', '丝绒'])
+        self.assertEqual(pet_store.normalize('星彩异色乌尔・狼神降临'), '乌尔·狼神降临')
+
+    def test_prepares_defaults_without_overwriting_custom_calibration(self):
+        desktop.prepare_profiles(None, self.directory)
+        path = self.directory / 'ocr_debug' / 'regions.json'
+        title, size, regions = select_pets.load_config(path)
+        self.assertEqual(size, (1920, 1080))
+        self.assertEqual(len(regions), 17)
+        warehouse_ui.save_regions(path, title, (1280, 720), {
+            'pet_page_number': {'left': 20, 'top': 30, 'width': 20, 'height': 20}})
+        desktop.prepare_profiles(None, self.directory)
+        _, _, changed = select_pets.load_config(path)
+        self.assertEqual(changed.pop('pet_page_number'), (30, 45, 60, 75))
+        regions.pop('pet_page_number')
+        self.assertEqual(changed, regions)
+
+    def test_failed_or_declined_upgrade_preserves_old_data(self):
+        pet_store.save_progress(self.path, {'旧记录': 47})
+        old = self.path.read_bytes()
+        legacy = self.directory / 'pet_progress.json'
+        user_data.write_json(legacy, {'旧记录': 47})
+        with patch.object(desktop.messagebox, 'askokcancel', return_value=False):
+            self.assertFalse(desktop.prepare_profiles(None, self.directory))
+        with patch.object(Path, 'replace', side_effect=PermissionError), self.assertRaises(PermissionError):
+            pet_store.initialize_catalog(self.path)
+        self.assertEqual(self.path.read_bytes(), old)
+        self.assertTrue(legacy.exists())
+        pet_store.initialize_catalog(self.path)
+        self.assertFalse(legacy.exists())
+        self.assertEqual(pet_store.load_progress(self.path), dict.fromkeys(pet_catalog.TASK_IDS, 0))
+
+    def test_import_replaces_locations_not_counts_or_task_names(self):
+        pet_store.initialize_catalog(self.path)
+        progress = pet_store.load_progress(self.path)
+        progress.update({'苗鸡': 17, '乌尔': 50, '乌尔·狼神降临': 34})
+        pet_store.save_progress(self.path, progress)
+        pet_store.commit_scan(self.path, self.window, grid('异色苗鸡'))
+        self.assertEqual(pet_store.load_index(self.path)['records'][0]['name'], '苗鸡')
+        pet_store.commit_scan(self.path, self.window, grid('星彩乌尔·狼神降临'))
+        pet_store.initialize_catalog(self.path)
+        self.assertEqual(pet_store.load_progress(self.path), progress)
+        self.assertEqual([r['name'] for r in pet_store.load_index(self.path)['records'] if r['name']],
+                         ['乌尔·狼神降临'])
+        for name in ('识别错名', ''):
+            with self.assertRaises(ValueError):
+                pet_store.commit_scan(self.path, self.window, grid(name))
+        mixed = grid('菜鸡')
+        mixed[1]['name'] = '识别错名'
+        pet_store.commit_scan(self.path, self.window, mixed)
+        self.assertEqual([record['name'] for record in pet_store.load_index(self.path)['records']], ['菜鸡'])
+        with patch.object(Path, 'replace', side_effect=PermissionError), self.assertRaises(PermissionError):
+            pet_store.commit_scan(self.path, self.window, grid('菜鸡'))
+        self.assertEqual(pet_store.load_index(self.path)['records'][0]['name'], '菜鸡')
+
+    def test_forced_stop_and_abandoned_draft_cleanup(self):
+        pet_store.initialize_catalog(self.path)
+        old = self.path.read_bytes()
+        manager = object.__new__(task_manager.TaskManager)
+        manager.scan_id = uuid.uuid4()
+        abandoned = pet_store.scan_draft_path(self.path, uuid.uuid4())
+        current = pet_store.scan_draft_path(self.path, manager.scan_id)
+        for path in (abandoned, current):
+            user_data.write_json(path, {})
+        os.utime(abandoned, (100000, 100000))
+        pet_store.cleanup_drafts(self.path)
+        self.assertFalse(abandoned.exists())
+        self.assertTrue(current.exists())
+        with patch.object(task_manager, 'PROGRESS_PATH', self.path):
+            manager.finish_scan(False)
+        self.assertFalse(current.exists())
+        self.assertEqual(self.path.read_bytes(), old)
+
+    def test_catalog_button_only_displays_placeholder(self):
+        with (patch.object(warehouse_ui.messagebox, 'showinfo') as info,
+              patch.object(warehouse_ui.calibration, 'capture_for_region_picker') as capture,
+              patch.object(warehouse_ui.calibration, 'activate_window') as activate,
+              patch.object(user_data, 'write_bytes') as write):
+            warehouse_ui.initialize_catalog(None)
+            info.assert_called_once_with('图鉴初始化', '暂未开放', parent=None)
+            capture.assert_not_called()
+            activate.assert_not_called()
+            write.assert_not_called()
+
+    def make_manager(self):
+        pet_store.initialize_catalog(self.path)
+        self.enterContext(patch.object(task_manager, 'PROGRESS_PATH', self.path))
+        self.enterContext(patch.object(user_data, 'SETTINGS_PATH', self.directory / 'settings.json'))
+        self.enterContext(patch.object(task_manager.calibration, 'list_windows', return_value=[]))
+        self.enterContext(patch.object(task_manager.messagebox, 'showerror', side_effect=AssertionError))
+        root = tk.Tk()
+        root.withdraw()
+        self.addCleanup(root.destroy)
+        return task_manager.TaskManager(root)
+
+    def test_main_window_follows_player_workflow_order(self):
+        manager = self.make_manager()
+        manager.root.deiconify()
+        manager.root.update()
+        y = lambda widget: widget.winfo_rooty()
+        order = [manager.window_combo, manager.catalog_calibrate_button, manager.tree,
+                 manager.warehouse_calibrate_button, manager.create_frame, manager.start_button]
+        self.assertEqual([y(w) for w in order], sorted(y(w) for w in order))
+        self.assertEqual(manager.game_frame.cget('text'), '1. 游戏进程/窗口选择')
+        self.assertEqual(manager.catalog_frame.cget('text'), '2. 图鉴标定与数据扫描')
+        self.assertEqual(manager.list_frame.cget('text'), '3. 图鉴-仓库-任务 数据列表')
+        self.assertEqual(manager.warehouse_frame.cget('text'), '4. 仓库标定与数据扫描')
+        title_font = ttk.Style(manager.root).lookup('MainSection.TLabelframe.Label', 'font')
+        self.assertEqual(tkfont.Font(root=manager.root, font=title_font).cget('weight'), 'bold')
+        for frame in (manager.game_frame, manager.catalog_frame, manager.list_frame, manager.warehouse_frame):
+            self.assertEqual(str(frame.cget('style')), 'MainSection.TLabelframe')
+        self.assertEqual(manager.catalog_calibrate_button.cget('text'), '图鉴区域标定')
+        self.assertEqual(manager.catalog_scan_button.cget('text'), '图鉴数据扫描')
+        self.assertEqual(manager.warehouse_calibrate_button.cget('text'), '仓库区域标定')
+        self.assertEqual(manager.warehouse_scan_settings_button.cget('text'), '仓库数据扫描设置')
+        self.assertEqual(manager.warehouse_scan_button.cget('text'), '仓库数据扫描')
+        self.assertEqual(manager.create_frame.cget('text'), '图鉴数据手动编辑')
+        self.assertEqual(int(manager.tree.cget('height')), 20)
+        self.assertEqual(int(manager.status_label.cget('height')), 6)
+        status_height = manager.status_label.winfo_height()
+        manager.status_var.set('短提示')
+        manager.root.update()
+        self.assertEqual(manager.status_label.winfo_height(), status_height)
+        manager.status_var.set('这是一段很长的底部提示，用来确认高度不会跟着文字变化。' * 8)
+        manager.root.update()
+        self.assertEqual(manager.status_label.winfo_height(), status_height)
+        visible_rows = 0
+        for item in manager.tree.get_children():
+            if manager.tree.bbox(item):
+                visible_rows += 1
+        self.assertGreaterEqual(visible_rows, 20)
+        first = manager.tree.item('task-0')
+        self.assertEqual(first['values'][2], '未拥有')
+        self.assertEqual(tuple(first['tags']), ('unowned',))
+        self.assertEqual(tkfont.Font(root=manager.root, font=manager.tree.tag_configure('unowned', 'font')).cget('weight'),
+                         'bold')
+        manager.tree.focus_set()
+        manager.tree.event_generate('<Control-a>')
+        manager.root.update()
+        self.assertEqual(len(manager.tree.selection()), 214)
+        self.assertFalse(hasattr(manager, 'settings_button'))
+        self.assertFalse(hasattr(manager, 'delete_tasks_button'))
+        self.assertLess(manager.warehouse_scan_settings_button.winfo_rootx(),
+                        manager.warehouse_scan_button.winfo_rootx())
+        with (patch.object(warehouse_ui.messagebox, 'showinfo') as info,
+              patch.object(manager, 'open_region_editor') as editor):
+            manager.catalog_calibrate_button.invoke()
+            info.assert_called_once_with('图鉴区域标定', '暂未开放', parent=manager.root)
+            manager.catalog_scan_button.invoke()
+            self.assertEqual(info.call_args.args, ('图鉴数据扫描', '暂未开放'))
+            editor.assert_not_called()
+            manager.warehouse_calibrate_button.invoke()
+            editor.assert_called_once()
+        for running in (True, False):
+            manager._set_running(running, '')
+            for button in (manager.catalog_calibrate_button, manager.catalog_scan_button,
+                           manager.warehouse_calibrate_button, manager.warehouse_scan_settings_button,
+                           manager.warehouse_scan_button):
+                self.assertEqual(button.instate(['disabled']), running)
+
+    def test_warehouse_scan_settings_replaces_old_settings_dialog(self):
+        manager = self.make_manager()
+        manager.root.deiconify()
+        manager.root.update()
+        manager.warehouse_scan_settings_button.invoke()
+        dialog = next(window for window in manager.root.winfo_children()
+                      if isinstance(window, tk.Toplevel) and window.winfo_exists())
+        self.assertEqual(dialog.title(), '仓库数据扫描设置')
+
+        def texts(widget):
+            found = []
+            try:
+                found.append(str(widget.cget('text')))
+            except tk.TclError:
+                pass
+            for child in widget.winfo_children():
+                found += texts(child)
+            return found
+
+        labels = texts(dialog)
+        self.assertIn('初始化相关延迟（秒）', labels)
+        self.assertIn('选择奇波相关延迟（秒）', labels)
+        self.assertNotIn('游戏中延迟（秒）', labels)
+        self.assertNotIn('编辑识别区…', labels)
+        self.assertIn('强制停止快捷键', labels)
+        self.assertIn('保存并退出', labels)
+        self.assertNotIn('保存设置', labels)
+        self.assertTrue(manager.settings['debug'])
+        self.assertEqual(manager.settings['stop_hotkey'], 'Ctrl+C')
+        self.assertTrue(any('CPU 推理' in text or 'GPU 推理' in text for text in labels))
+        dialog.update()
+        self.assertLess(dialog.winfo_width(), 1000)
+        self.assertLess(dialog.winfo_height(), 750)
+        dialog.destroy()
+
+    def test_warehouse_scan_button_starts_without_dialog_and_calibration_uses_screenshot_editor(self):
+        manager = self.make_manager()
+        with patch.object(manager, 'initialize') as start:
+            manager.warehouse_scan_button.invoke()
+            start.assert_called_once_with()
+        manager.settings['max_pages'] = 7
+        manager._update_scan_hint()
+        self.assertIn('第 1 至 7 号奇波小屋', manager.scan_hint_var.get())
+        regions_path = self.directory / 'regions.json'
+        regions_path.write_text(Path('ocr_debug/regions.json').read_text(encoding='utf-8'), encoding='utf-8')
+        from PIL import Image
+        image = Image.new('RGB', (1920, 1080), 'black')
+
+        def texts(widget):
+            found = []
+            try:
+                found.append(str(widget.cget('text')))
+            except tk.TclError:
+                pass
+            for child in widget.winfo_children():
+                found += texts(child)
+            return found
+
+        with (patch.object(manager, 'selected_window', return_value=(123, 'AzurPromilia')),
+              patch.object(task_manager.calibration, 'CONFIG_PATH', regions_path),
+              patch.object(task_manager.calibration, 'OUT_DIR', self.directory),
+              patch.object(task_manager.calibration, 'client_size', return_value=(1920, 1080)),
+              patch.object(task_manager.calibration, 'capture_for_region_picker', return_value=image) as capture):
+            manager.warehouse_calibrate_button.invoke()
+            dialogs = [window for window in manager.root.winfo_children()
+                       if isinstance(window, tk.Toplevel) and window.winfo_exists()]
+            self.assertEqual([dialog.title() for dialog in dialogs], ['仓库区域标定'])
+            dialog = dialogs[0]
+            labels = texts(dialog)
+            self.assertIn('截取游戏画面', labels)
+            self.assertIn('预览界面，请确保您的游戏界面与预览界面一致，然后点击截图按钮！', labels)
+            self.assertIn('若游戏分辨率为16 : 9 则不需要重新标定！', labels)
+            self.assertIn('保存', labels)
+            self.assertIn('退出', labels)
+            self.assertTrue(any('宠物栏编号' in text and '[459,204,28,26]' in text for text in labels))
+            self.assertNotIn('扫描仓库', labels)
+            self.assertNotIn('检查栏号', labels)
+            capture.assert_not_called()
+            next(button for button in self._buttons(dialog) if button.cget('text') == '截取游戏画面').invoke()
+            capture.assert_called_once()
+            self.assertIn('游戏画面', texts(dialog))
+            canvases = []
+
+            def collect(widget):
+                if isinstance(widget, tk.Canvas):
+                    canvases.append(widget)
+                for child in widget.winfo_children():
+                    collect(child)
+            collect(dialog)
+            preview = next(canvas for canvas in canvases if int(canvas.cget('width')) == 1920)
+            self.assertEqual(int(preview.cget('height')), 1080)
+            self.assertTrue(any(canvas.find_all() for canvas in canvases))
+            dialog.destroy()
+
+    def _buttons(self, widget):
+        found = [widget] if isinstance(widget, ttk.Button) else []
+        for child in widget.winfo_children():
+            found += self._buttons(child)
+        return found
+
+    def test_calibration_window_stays_visible_after_immediate_capture(self):
+        manager = self.make_manager()
+        manager.root.deiconify()
+        manager.root.update()
+        regions_path = self.directory / 'regions.json'
+        regions_path.write_text(Path('ocr_debug/regions.json').read_text(encoding='utf-8'), encoding='utf-8')
+        from PIL import Image
+        image = Image.new('RGB', (1920, 1080), 'black')
+        with (patch.object(manager, 'selected_window', return_value=(123, 'AzurPromilia')),
+              patch.object(task_manager.calibration, 'CONFIG_PATH', regions_path),
+              patch.object(task_manager.calibration, 'OUT_DIR', self.directory),
+              patch.object(task_manager.calibration, 'activate_window'),
+              patch.object(task_manager.calibration, 'foreground_window', return_value=123),
+              patch.object(task_manager.calibration, 'client_size', return_value=(1920, 1080)),
+              patch.object(task_manager.calibration, 'client_to_screen', return_value=1),
+              patch.object(task_manager.calibration.ImageGrab, 'grab', return_value=image)):
+            manager.warehouse_calibrate_button.invoke()
+            dialog = next(window for window in manager.root.winfo_children()
+                          if isinstance(window, tk.Toplevel) and window.title() == '仓库区域标定')
+            self.assertTrue(dialog.winfo_viewable())
+            self.assertEqual(dialog.state(), 'normal')
+            next(button for button in self._buttons(dialog) if button.cget('text') == '截取游戏画面').invoke()
+            self.assertTrue(dialog.winfo_viewable())
+            dialog.destroy()
+
+    def test_non_16_by_9_window_zeros_displayed_calibration_without_deleting_defaults(self):
+        manager = self.make_manager()
+        regions_path = self.directory / 'regions.json'
+        original = Path('ocr_debug/regions.json').read_bytes()
+        regions_path.write_bytes(original)
+        from PIL import Image
+        image = Image.new('RGB', (1600, 1000), 'black')
+
+        def texts(widget):
+            found = []
+            try:
+                found.append(str(widget.cget('text')))
+            except tk.TclError:
+                pass
+            for child in widget.winfo_children():
+                found += texts(child)
+            return found
+
+        with (patch.object(manager, 'selected_window', return_value=(123, 'AzurPromilia')),
+              patch.object(task_manager.calibration, 'CONFIG_PATH', regions_path),
+              patch.object(task_manager.calibration, 'OUT_DIR', self.directory),
+              patch.object(task_manager.calibration, 'client_size', return_value=(1600, 1000)),
+              patch.object(task_manager.calibration, 'capture_for_region_picker', return_value=image)):
+            manager.warehouse_calibrate_button.invoke()
+            dialog = next(window for window in manager.root.winfo_children()
+                          if isinstance(window, tk.Toplevel) and window.title() == '仓库区域标定')
+            labels = texts(dialog)
+            self.assertTrue(any(text.endswith('[0,0,0,0]') for text in labels))
+            self.assertFalse(any('[459,204,28,26]' in text for text in labels))
+            dialog.destroy()
+        self.assertEqual(regions_path.read_bytes(), original)
+
+    def test_calibration_scales_saved_regions_to_current_16_by_9_window(self):
+        manager = self.make_manager()
+        regions_path = self.directory / 'regions.json'
+        original = Path('ocr_debug/regions.json').read_bytes()
+        regions_path.write_bytes(original)
+        from PIL import Image
+        image = Image.new('RGB', (1280, 720), 'black')
+
+        def texts(widget):
+            found = []
+            try:
+                found.append(str(widget.cget('text')))
+            except tk.TclError:
+                pass
+            for child in widget.winfo_children():
+                found += texts(child)
+            return found
+
+        with (patch.object(manager, 'selected_window', return_value=(123, 'AzurPromilia')),
+              patch.object(task_manager.calibration, 'CONFIG_PATH', regions_path),
+              patch.object(task_manager.calibration, 'OUT_DIR', self.directory),
+              patch.object(task_manager.calibration, 'client_size', return_value=(1280, 720)),
+              patch.object(task_manager.calibration, 'capture_for_region_picker', return_value=image)):
+            manager.warehouse_calibrate_button.invoke()
+            dialog = next(window for window in manager.root.winfo_children()
+                          if isinstance(window, tk.Toplevel) and window.title() == '仓库区域标定')
+            labels = texts(dialog)
+            self.assertTrue(any('宠物栏编号' in text and '[306,136,19,17]' in text for text in labels))
+            self.assertFalse(any('[459,204,28,26]' in text for text in labels))
+            dialog.destroy()
+        self.assertEqual(regions_path.read_bytes(), original)
+
+    def test_tk_preview_cancel_then_import_and_bulk_edit(self):
+        manager = self.make_manager()
+        manager.root.deiconify()
+        pet_store.commit_scan(self.path, self.window, grid('苗鸡'))
+        manager.refresh_tasks()
+        before = self.path.read_bytes()
+        self.assertEqual(len(manager.tree.get_children()), 214)
+        self.assertEqual(manager.tree.item('task-11', 'values')[:2], ('苗鸡', '012/012A'))
+        manager.settings['max_pages'] = 1
+        for action in ('取消', '导入'):
+            manager.scan_id = uuid.uuid4()
+            draft = grid('星彩菜鸡')
+            draft[1]['name'] = '识别错名'
+            pet_store.save_scan_draft(self.path, 'Test', (1920, 1080), draft, manager.scan_id)
+            manager.finish_scan(True)
+            manager.root.update()
+            preview_tree = next(child for child in manager.preview.winfo_children()
+                                if isinstance(child, ttk.Treeview))
+            preview_tree.focus_set()
+            preview_tree.event_generate('<Control-a>')
+            manager.root.update()
+            self.assertEqual(len(preview_tree.selection()), len(preview_tree.get_children()))
+            buttons = {button.cget('text'): button for row in manager.preview.winfo_children()
+                       for button in row.winfo_children() if isinstance(button, ttk.Button)}
+            buttons[action].invoke()
+            self.assertIsNone(manager.preview)
+            if action == '取消':
+                self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual([record['name'] for record in pet_store.load_index(self.path)['records']], ['菜鸡'])
+        manager.refresh_tasks()
+        owned = next(iid for iid, name in manager._slot_names.items() if name == '菜鸡')
+        missing = next(iid for iid, name in manager._slot_names.items() if name == '苗鸡')
+        self.assertEqual(manager.tree.item(owned, 'values')[2], '1号1行1列')
+        self.assertEqual(manager.tree.item(missing, 'values')[2], '未拥有')
+        self.assertEqual(tuple(manager.tree.item(missing, 'tags')), ('unowned',))
+        self.assertFalse(list(self.directory.glob('*.draft.json')))
+        manager.tree.selection_set('task-11', 'task-12')
+        manager.on_task_selected()
+        manager.count_var.set('27')
+        manager.create_task()
+        counts = pet_store.load_progress(self.path)
+        self.assertEqual((counts['苗鸡'], counts['菜鸡']), (27, 27))

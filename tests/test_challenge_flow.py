@@ -12,11 +12,23 @@ class ChallengeFlowTests(unittest.TestCase):
     def setUp(self):
         self.records = [
             {'name': '甲甲甲', 'page': 1, 'viewport': 'top', 'row': 1, 'column': 1},
-            {'name': '乙乙乙', 'page': 2, 'viewport': 'bottom', 'row': 1, 'column': 1},
+            {'name': '乙乙乙', 'page': 2, 'viewport': 'bottom', 'row': 5, 'column': 1},
         ]
         self.game = Mock()
         self.game.progress_path = 'progress.json'
         self.game.progress = {'甲甲甲': 49, '乙乙乙': 48}
+
+    def mock_page(self, game, current=1):
+        game.size = (1280, 720)
+        game.hwnd = 123
+        game.ocr_engine = object()
+        game.ocr_wait_timeout = 1
+        game.debug = False
+        game.regions = {'pet_page_number': (0, 0, 20, 10), 'pet_row_1': (0, 0, 500, 100),
+                        'pet_row_3': (100, 300, 600, 400), 'pet_row_5': (0, 20, 300, 60)}
+        self.enterContext(patch('select_pets.calibration.capture_visible_client',
+                                return_value=Image.new('RGB', game.size)))
+        self.enterContext(patch('pet_initializer.read_page_number', return_value=current))
 
     def test_scroll_pet_list_spreads_total_minus_ten_over_duration(self):
         scroll = Mock()
@@ -25,7 +37,7 @@ class ChallengeFlowTests(unittest.TestCase):
         scroll_pet_list(scroll, 0.5, sleep=sleep)
 
         self.assertEqual(scroll.call_args_list, [call(-1)] * 10)
-        self.assertEqual(sleep.call_args_list, [call(0.05)] * 9)
+        self.assertEqual(sleep.call_args_list, [call(0.5 / 9)] * 9)
 
     def test_scroll_pet_list_zero_duration_sends_one_event(self):
         scroll = Mock()
@@ -45,15 +57,15 @@ class ChallengeFlowTests(unittest.TestCase):
     def test_selects_slot_before_page_switch_then_clicks_pet(self, sleep):
         game = Mock()
         game.center.side_effect = lambda region: region
-        game.size = (1280, 720)
-        game.regions = {'pet_list': (100, 100, 600, 500)}
+        self.mock_page(game)
         records = [{'name': '甲甲甲', 'page': 4, 'row': 3, 'column': 5, 'viewport': 'top'}]
 
         select_initialized_team(game, records, {'甲甲甲': 0}, ['甲甲甲'], 0.25, 0.4, (1920, 1080))
 
-        game.switch_to_page.assert_called_once_with(4, 0.25)
-        self.assertEqual(sleep.call_args_list, [call(0.4), call(0.4)])
+        game.switch_to_page.assert_called_once_with(4, 0.25, current_page=1)
+        self.assertEqual(sleep.call_args_list, [call(0.4)] * 3)
         game.assert_has_calls([
+            call.wait_for_page(4),
             call.slot_portrait('slot_1'),
             call.click((550, 350)),
             call.wait_for_slot_change('slot_1', game.slot_portrait.return_value),
@@ -61,17 +73,17 @@ class ChallengeFlowTests(unittest.TestCase):
         ])
         self.assertLess(
             game.mock_calls.index(call.click('slot_1')),
-            game.mock_calls.index(call.switch_to_page(4, 0.25)),
+            game.mock_calls.index(call.switch_to_page(4, 0.25, current_page=1)),
         )
         self.assertLess(
-            game.mock_calls.index(call.switch_to_page(4, 0.25)),
+            game.mock_calls.index(call.switch_to_page(4, 0.25, current_page=1)),
             game.mock_calls.index(call.click((550, 350))),
         )
 
     def test_unconfirmed_pet_click_does_not_advance_to_next_slot(self):
         game = Mock()
         game.center.side_effect = lambda region: region
-        game.regions = {'pet_list': (0, 0, 500, 400)}
+        self.mock_page(game)
         game.wait_for_slot_change.side_effect = RuntimeError('点击后未检测到槽位头像变化。')
         with self.assertRaisesRegex(RuntimeError, '1 号槽选择「甲甲甲」失败'):
             select_initialized_team(game, self.records, {}, ['甲甲甲', '乙乙乙'], 0.25, 0)
@@ -198,6 +210,7 @@ class ChallengeFlowTests(unittest.TestCase):
         game.size = (40, 30)
         game.regions = {'challenge_retry': (5, 6, 25, 20)}
         game.image_match_confidence = 0.73
+        game.debug = False
         game.ocr_poll_interval = 0.1
         screenshot = Image.new('RGB', game.size)
         template = Image.new('RGB', (5, 4))
@@ -324,37 +337,43 @@ class ChallengeFlowTests(unittest.TestCase):
     @patch('select_pets.pyinput')
     def test_scrolls_down_only_for_bottom_pet_and_waits_before_clicking(self, mouse, sleep):
         game = object.__new__(Game)
+        self.mock_page(game)
         game.ensure_ready = Mock()
         game.center = Mock(side_effect=lambda region: region)
-        positions = {'pet_list': (450, 350), 'slot_1': (50, 60), 'slot_2': (50, 80),
-                     (30, 40): (130, 140), (10, 20): (110, 120)}
+        positions = {'pet_row_1': (450, 350), 'slot_1': (50, 60), 'slot_2': (50, 80),
+                     (30, 40): (130, 140), (50, 50): (110, 120)}
         game.position = Mock(side_effect=positions.__getitem__)
         game.switch_to_page = Mock()
+        game.wait_for_page = Mock()
         game.slot_portrait = Mock()
         game.wait_for_slot_change = Mock()
         game.click_challenge_button = Mock()
         game.pet_scroll_down_delay = 0.65
+        game.pet_scroll_duration = 0
         mouse.position.return_value = (450, 350)
         trace = Mock()
         trace.attach_mock(mouse, 'mouse')
         trace.attach_mock(sleep, 'sleep')
         trace.attach_mock(game.switch_to_page, 'switch_to_page')
-        with patch('builtins.print'):
+        trace.attach_mock(game.wait_for_page, 'wait_for_page')
+        with patch('builtins.print'), patch.object(
+                select_pets.calibration.user32, 'SetCursorPos', return_value=True) as move:
+            trace.attach_mock(move, 'move')
             select_initialized_team(game, self.records, {}, ['乙乙乙', '甲甲甲'], 0.25, 0.3)
         self.assertEqual(trace.mock_calls, [
             call.mouse.click(50, 60, _pause=False),
-            call.sleep(0.3),
-            call.switch_to_page(2, 0.25),
-            call.sleep(0.3),
-            call.mouse.moveTo(450, 350, _pause=False),
+            call.sleep(0.3), call.sleep(0.3),
+            call.switch_to_page(2, 0.25, current_page=1),
+            call.wait_for_page(2), call.sleep(0.3),
+            call.move(450, 350), call.sleep(0.05),
             call.mouse.position(),
             call.mouse.scroll(-10),
             call.sleep(0.65),
             call.mouse.click(130, 140, _pause=False),
             call.mouse.click(50, 80, _pause=False),
-            call.sleep(0.3),
-            call.switch_to_page(1, 0.25),
-            call.sleep(0.3),
+            call.sleep(0.3), call.sleep(0.3),
+            call.switch_to_page(1, 0.25, current_page=1),
+            call.wait_for_page(1), call.sleep(0.3),
             call.mouse.click(110, 120, _pause=False),
         ])
 
@@ -366,6 +385,8 @@ class ChallengeFlowTests(unittest.TestCase):
         trace = Mock()
         trace.attach_mock(self.game.press, 'press')
         trace.attach_mock(self.game.click_challenge_button, 'challenge_button')
+        trace.attach_mock(self.game.click_region_center, 'click_region_center')
+        trace.attach_mock(self.game.wait_for_image, 'wait_for_image')
         trace.attach_mock(self.game.confirm_escape_menu, 'confirm_escape_menu')
         trace.attach_mock(sleep, 'sleep')
         trace.attach_mock(self.game.wait_for_selection_screen, 'wait_for_selection_screen')
@@ -390,11 +411,12 @@ class ChallengeFlowTests(unittest.TestCase):
             call.wait_for_selection_screen(),
             call.challenge_button('challenge_dismiss', '点击任意处关闭'),
             call.confirm_escape_menu(5, 0.2), call.sleep(0.6),
-            call.challenge_button('challenge_retry', '重新挑战本间'),
+            call.click_region_center('challenge_retry'),
             call.challenge_button('challenge_dismiss', '点击任意处关闭'),
             call.confirm_escape_menu(5, 0.2), call.sleep(0.6),
-            call.challenge_button('challenge_edit_team', '编队调整'),
-            call.sleep(0.6), call.challenge_button('challenge_confirm_team', '确认'),
+            call.click_region_center('challenge_edit_team'),
+            call.sleep(0.6), call.wait_for_image('challenge_confirm_team', '确认.png'),
+            call.click_region_center('challenge_confirm_team'),
             call.wait_for_selection_screen(),
         ])
         self.assertEqual(sleep.call_args_list.count(call(0.2)), 0)
@@ -421,6 +443,7 @@ class ChallengeFlowTests(unittest.TestCase):
     @patch('select_pets.time.sleep')
     @patch('select_pets.save_progress')
     def test_reselects_from_slot_one_after_team_confirmation(self, save, sleep):
+        self.mock_page(self.game)
         self.game.progress = {record['name']: 49 for record in self.records}
         self.game.center.side_effect = lambda region: region
 
@@ -431,12 +454,15 @@ class ChallengeFlowTests(unittest.TestCase):
         )
 
         self.game.assert_has_calls([
-            call.click_challenge_button('challenge_edit_team', '编队调整'),
-            call.click_challenge_button('challenge_confirm_team', '确认'),
+            call.click_region_center('challenge_edit_team'),
+            call.wait_for_image('challenge_confirm_team', '确认.png'),
+            call.click_region_center('challenge_confirm_team'),
             call.wait_for_selection_screen(),
             call.center('slot_1'),
             call.click('slot_1'),
-            call.switch_to_page(2, 0.1),
+            call.ensure_ready(),
+            call.switch_to_page(2, 0.1, current_page=1),
+            call.wait_for_page(2),
             call.scroll_down(),
             call.slot_portrait('slot_1'),
             call.click((30, 40)),

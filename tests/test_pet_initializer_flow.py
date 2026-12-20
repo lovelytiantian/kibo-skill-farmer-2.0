@@ -6,6 +6,7 @@ from unittest.mock import patch
 from PIL import Image
 
 import pet_initializer
+import pet_store
 import select_pets
 
 
@@ -16,6 +17,8 @@ class PetIndexTests(unittest.TestCase):
         regions = {f'pet_row_{row}': (0, row * 40, 500, row * 40 + 30)
                    for row in range(1, 7)}
         regions['pet_page_number'] = (600, 0, 700, 40)
+        regions['pet_page_arrow'] = (710, 0, 750, 40)
+        regions['pet_page_left_arrow'] = (550, 0, 590, 40)
         image = Image.new('RGB', size)
 
         def recognize_row(_image, _box, _engine, *, row_number, on_label, min_confidence):
@@ -32,14 +35,17 @@ class PetIndexTests(unittest.TestCase):
             patch.object(pet_initializer, 'read_page_number', return_value=1),
             patch.object(select_pets, 'read_pet_line', side_effect=recognize_row),
             patch.object(select_pets, 'client_to_screen', side_effect=lambda _hwnd, point: point),
+            patch.object(pet_initializer.calibration.user32, 'SetCursorPos', return_value=True),
             patch.object(pet_initializer.pyinput, 'moveTo'),
             patch.object(pet_initializer.pyinput, 'position', return_value=(250, 55)),
             patch.object(pet_initializer.pyinput, 'scroll'),
         ):
             path = Path(directory) / 'pet_index.json'
             pet_initializer.initialize(hwnd, 'Test game', size, regions, object(), 0,
-                                       index_path=path, emit=lambda _: None, min_confidence=0.72)
-            index = pet_initializer.load_index(path)
+                                       index_path=path, emit=lambda _: None, min_confidence=0.72,
+                                       sleep=lambda _: None, max_pages=1)
+            self.assertFalse(path.exists())
+            index = pet_store.load_index(pet_store.scan_draft_path(path))
         self.assertTrue(index['scan_includes_empty_slots'])
         self.assertEqual(len(index['records']), 30)
         self.assertEqual(index['records'][0]['name'], '测试宠物')
@@ -54,8 +60,8 @@ class PetIndexTests(unittest.TestCase):
         ]
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'pet_index.json'
-            pet_initializer.save_index(path, 'Test game', (1920, 1080), records)
-            return pet_initializer.load_index(path)['records']
+            pet_store.save_index(path, 'Test game', (1920, 1080), records)
+            return pet_store.load_index(path)['records']
 
     def test_loads_global_rows_and_normalizes_legacy_bottom_rows(self):
         records = self.load_saved_records([
@@ -107,8 +113,8 @@ class PetInitializerFlowTests(unittest.TestCase):
             'pet_page_left_arrow': (300, 190, 360, 250),
             'pet_page_arrow': (520, 190, 580, 250),
             'pet_page_number': (380, 190, 500, 240),
-            'pet_list': (60, 240, 830, 840),
-            'pet_list_bottom_rows': (60, 590, 820, 880),
+            **{f'pet_row_{row}': (60, y, 830, y + 30)
+               for row, y in enumerate((240, 390, 540, 690, 590, 740), start=1)},
         }
         self.image = Image.new('RGB', self.size, 'white')
 
@@ -225,194 +231,166 @@ class PetInitializerFlowTests(unittest.TestCase):
         self.assertEqual(boxes[0], (79, 251, 221, 396))
         self.assertEqual(boxes[15], (79, 686, 221, 831))
 
-    def run_scan(self, page_numbers, read_results):
-        page_reader = iter(page_numbers)
-        pet_reader = iter(read_results)
-        scroll_calls, click_calls, move_calls = [], [], []
-        waits_before_ocr = []
-        waits = []
-        cursor = {'position': (0, 0)}
-        captures = {'page': 0}
+    def run_scan(self, rows, *, page_changes=True, cursor_moves=True, page_error=None,
+                 max_pages=1, start_page=1):
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.index_path = directory / 'pet_index.json'
+        self.log_path = directory / 'ocr_debug' / 'initialization.log'
+        self.waits = []
+        page = start_page
 
-        def capture_image(_hwnd):
-            image = self.image.copy()
-            if captures['page']:
-                from PIL import ImageDraw
-                ImageDraw.Draw(image).rectangle((380, 190, 500, 240), fill='black')
-            captures['page'] += 1
-            return image
+        def turn(*args, **kwargs):
+            nonlocal page
+            if page_changes:
+                page += -1 if args == select_pets.center(self.regions['pet_page_left_arrow']) else 1
+                self.image.paste('black', self.regions['pet_page_number'])
 
-        def read_region(*args, **kwargs):
-            waits_before_ocr.append(len(waits))
-            return next(pet_reader)
-        with tempfile.TemporaryDirectory() as directory:
-            with (
-                patch.object(pet_initializer.calibration, 'validate_resolution', side_effect=lambda size: size),
-                patch.object(pet_initializer.calibration, 'foreground_window', return_value=self.hwnd),
-                patch.object(pet_initializer.calibration, 'client_size', return_value=self.size),
-                patch.object(pet_initializer.calibration, 'capture_visible_client', side_effect=capture_image),
-                patch.object(pet_initializer, 'LOG_PATH', Path(directory) / 'initialization.log'),
-                patch.object(pet_initializer, 'read_page_number', side_effect=lambda *_: next(page_reader)),
-                patch.object(select_pets, 'read_pets', side_effect=read_region),
-                patch.object(select_pets, 'client_to_screen', side_effect=lambda _hwnd, point: point),
-                patch.object(pet_initializer.pyinput, 'moveTo', side_effect=lambda *a, **kw: (move_calls.append((a, kw)), cursor.update(position=a))),
-                patch.object(pet_initializer.pyinput, 'position', side_effect=lambda: cursor['position']),
-                patch.object(pet_initializer.pyinput, 'scroll', side_effect=scroll_calls.append),
-                patch.object(pet_initializer.pyinput, 'click', side_effect=lambda *point, **kw: click_calls.append((point, kw))),
-                patch.object(select_pets, 'load_progress', return_value={}),
-                patch.object(select_pets, 'save_progress') as save_progress,
-                patch.object(pet_initializer, 'save_index') as save_index,
-            ):
-                records = pet_initializer.initialize(
-                    self.hwnd, 'Test game', self.size, self.regions, object(), 0.2,
-                    index_path=Path(directory) / 'pet_index.json', emit=lambda _message: None,
-                    sleep=waits.append, page_turn_interval=0.3,
-                )
-                save_progress.assert_not_called()
-                if len(records) and records[0]['name'] == '待确认宠物':
-                    save_index.assert_called_once()
-        return records, scroll_calls, click_calls, move_calls, waits_before_ocr
+        def read_row(image, box, engine, *, row_number, **kwargs):
+            self.assertEqual(box, self.regions[f'pet_row_{row_number}'])
+            return rows.get((page, row_number), ([], False))
 
-    def test_scans_top_bottom_then_clicks_next_page_until_top_has_no_chinese(self):
-        top = select_pets.Pet('上方宠物', (100, 300), 95)
-        bottom = select_pets.Pet('下方宠物', (100, 700), 90)
-        records, scrolls, clicks, moves, waits_before_ocr = self.run_scan(
-            (1, 2), (((top,), True), ((bottom,), True), ([], False)),
+        calibration = pet_initializer.calibration
+        self.enterContext(patch.object(calibration, 'foreground_window', return_value=self.hwnd))
+        self.enterContext(patch.object(calibration, 'client_size', return_value=self.size))
+        self.enterContext(patch.object(calibration, 'capture_visible_client', return_value=self.image))
+        self.enterContext(patch.object(calibration, 'is_admin', return_value=True))
+        self.move = self.enterContext(patch.object(calibration.user32, 'SetCursorPos', return_value=cursor_moves))
+        self.enterContext(patch.object(pet_initializer, 'LOG_PATH', self.log_path))
+        self.page_ocr = self.enterContext(patch.object(
+            pet_initializer, 'read_page_number', side_effect=page_error or (lambda *a, **kw: page)))
+        self.read_row = self.enterContext(patch.object(select_pets, 'read_pet_line', side_effect=read_row))
+        self.enterContext(patch.object(select_pets, 'client_to_screen', side_effect=lambda _, point: point))
+        self.mouse = self.enterContext(patch.object(pet_initializer, 'pyinput'))
+        self.mouse.click.side_effect = turn
+        self.mouse.position.return_value = select_pets.center(self.regions['pet_row_1']) if cursor_moves else (0, 0)
+        return pet_initializer.initialize(
+            self.hwnd, 'Test game', self.size, self.regions, object(), 0.2,
+            index_path=self.index_path, emit=lambda _: None, sleep=self.waits.append,
+            page_turn_interval=0.3, pet_scroll_duration=0, max_pages=max_pages,
         )
 
-        self.assertEqual([(r['page'], r['viewport'], r['name']) for r in records], [
-            (1, 'top', '上方宠物'), (1, 'bottom', '下方宠物'),
+    def test_scans_every_slot_through_empty_pages_without_clicking_past_end(self):
+        top = select_pets.Pet('上方宠物', (100, 300), 95)
+        bottom = select_pets.Pet('下方宠物', (100, 700), 90, row=5)
+        records = self.run_scan({(1, 1): ([top], True), (3, 5): ([bottom], True)}, max_pages=3)
+
+        self.assertEqual(len(records), 90)
+        named = [r for r in records if r['name']]
+        self.assertEqual([(r['page'], r['viewport'], r['name']) for r in named], [
+            (1, 'top', '上方宠物'), (3, 'bottom', '下方宠物'),
         ])
-        self.assertEqual([(r['row'], r['column']) for r in records], [(1, 1), (1, 1)])
+        self.assertEqual([(r['row'], r['column']) for r in named], [(1, 1), (5, 1)])
         self.assertTrue(all('x' not in record and 'y' not in record for record in records))
-        self.assertEqual(scrolls, [-10])
-        self.assertEqual(scrolls.count(-10), 1)
-        self.assertEqual(waits_before_ocr, [1, 2, 4])
-        self.assertEqual(clicks, [(select_pets.center(self.regions['pet_page_arrow']),
-                                    {'_pause': False})])
-        move_points = [point for point, _kwargs in moves]
-        self.assertEqual(move_points.count(select_pets.center(self.regions['pet_list'])), 1)
-        self.assertEqual(move_points, [select_pets.center(self.regions['pet_list'])])
-        self.assertTrue(all('duration' not in kwargs for _point, kwargs in moves), '鼠标移动必须立即执行，不传 duration')
+        self.assertEqual(self.mouse.scroll.call_count, 3)
+        self.assertEqual(self.mouse.click.call_count, 2)
+        self.assertEqual(self.move.call_count, 3)
+        self.mouse.moveTo.assert_not_called()
+        self.assertEqual([c.kwargs['row_number'] for c in self.read_row.call_args_list],
+                         [1, 2, 3, 4, 5, 6] * 3)
 
-    def test_stops_when_page_marker_does_not_change_after_arrow_click(self):
+    def test_stalled_page_is_not_a_successful_endpoint(self):
         top_one = select_pets.Pet('一号上方宠物', (100, 300), 95)
-        bottom_one = select_pets.Pet('一号下方宠物', (100, 700), 90)
-        top_two = select_pets.Pet('二号上方宠物', (100, 300), 95)
-        records, scrolls, clicks, _moves, _waits = self.run_scan(
-            (1,),
-            (((top_one,), True), ((bottom_one,), True), ((top_two,), True), ([], False)),
-        )
+        bottom_one = select_pets.Pet('一号下方宠物', (100, 700), 90, row=5)
+        with self.assertRaisesRegex(RuntimeError, '连续复核失败'):
+            self.run_scan({(1, 1): ([top_one], True), (1, 5): ([bottom_one], True)},
+                          page_changes=False, max_pages=2)
+        self.assertFalse(pet_store.scan_draft_path(self.index_path).exists())
+        self.assertEqual(self.read_row.call_count, 6)
+        self.mouse.click.assert_called_once()
+        self.mouse.scroll.assert_called_once_with(-10)
 
-        self.assertEqual([record['page'] for record in records], [1, 1])
-        self.assertEqual(len(clicks), 1)
-        self.assertEqual(scrolls, [-10])
+    def test_default_twenty_pages_preserve_last_cell(self):
+        last = select_pets.Pet('丝绒', (100, 700), 95, row=6, column=5)
+        records = self.run_scan({(20, 6): ([last], True)}, max_pages=pet_initializer.DEFAULT_PAGES)
+        self.assertEqual(len(records), 600)
+        self.assertEqual(records[-1]['name'], '丝绒')
+        self.assertEqual(self.mouse.click.call_count, 19)
+        self.assertEqual(self.mouse.scroll.call_count, 20)
 
-    def test_stops_at_bottom_without_clicking_next_page_when_no_chinese(self):
+    def test_last_configured_page_does_not_click_next(self):
         top = select_pets.Pet('上方宠物', (100, 300), 95)
-        records, scrolls, clicks, _moves, waits_before_ocr = self.run_scan(
-            (1,), (((top,), True), ([], False)),
-        )
-
-        self.assertEqual(len(records), 1)
+        records = self.run_scan({(1, 1): ([top], True)})
+        self.assertEqual(len(records), 30)
         self.assertEqual(records[0]['viewport'], 'top')
-        self.assertEqual(scrolls, [-10])
-        self.assertEqual(clicks, [])
-        self.assertEqual(waits_before_ocr, [1, 2])
+        self.mouse.scroll.assert_called_once_with(-10)
+        self.mouse.click.assert_not_called()
+        self.assertEqual(self.waits, [0.2, 0.2, 0.05, 0.2])
 
-    def test_stops_before_scroll_when_top_region_has_no_chinese(self):
-        records, scrolls, clicks, _moves, _waits = self.run_scan((1,), (([], False),))
+    def test_completely_empty_warehouse_cannot_replace_index(self):
+        with self.assertRaisesRegex(RuntimeError, '没有扫描到任何宠物记录'):
+            self.run_scan({})
+        self.mouse.scroll.assert_called_once_with(-10)
+        self.mouse.click.assert_not_called()
+        self.assertFalse(self.index_path.exists())
 
-        self.assertEqual(records, [])
-        self.assertEqual(scrolls, [])
-        self.assertEqual(clicks, [])
-
-    def test_stops_before_scroll_when_top_has_chinese_but_no_valid_pets(self):
-        records, scrolls, clicks, _moves, _waits = self.run_scan((1,), (([], True),))
-
-        self.assertEqual(records, [])
-        self.assertEqual(scrolls, [])
-        self.assertEqual(clicks, [])
+    def test_invalid_names_do_not_skip_lower_rows(self):
+        with self.assertRaisesRegex(RuntimeError, '没有扫描到任何宠物记录'):
+            self.run_scan({(1, 1): ([], True)})
+        self.mouse.scroll.assert_called_once_with(-10)
+        self.mouse.click.assert_not_called()
+        self.assertFalse(self.index_path.exists())
 
     def test_stops_before_next_page_when_bottom_has_chinese_but_no_valid_pets(self):
         top = select_pets.Pet('上方宠物', (100, 300), 95)
-        records, scrolls, clicks, _moves, _waits = self.run_scan(
-            (1,), (((top,), True), ([], True)),
-        )
+        records = self.run_scan({(1, 1): ([top], True), (1, 5): ([], True)})
+        self.assertEqual([record['name'] for record in records if record['name']], ['上方宠物'])
+        self.mouse.scroll.assert_called_once_with(-10)
+        self.mouse.click.assert_not_called()
 
-        self.assertEqual([record['name'] for record in records], ['上方宠物'])
-        self.assertEqual(scrolls, [-10])
-        self.assertEqual(clicks, [])
-
-    def test_only_valid_named_pets_are_written_to_index(self):
+    def test_valid_names_are_saved_at_their_grid_positions_with_blank_gaps(self):
         pet = select_pets.Pet('有效宠物', (100, 300), 95, row=2, column=3)
-        records, *_ = self.run_scan((1,), (((pet,), True), ([], False)))
+        records = self.run_scan({(1, 2): ([pet], True)})
+        self.assertEqual(len(records), 30)
+        self.assertEqual([r['name'] for r in records if r['name']], ['有效宠物'])
+        self.assertEqual(records[7]['name'], '有效宠物')
+        self.assertEqual((records[7]['row'], records[7]['column']), (2, 3))
 
-        self.assertEqual(len(records), 1)
-        self.assertEqual(records[0]['name'], '有效宠物')
-        self.assertEqual((records[0]['row'], records[0]['column']), (2, 3))
+    def test_unreadable_initial_page_does_not_save_or_click(self):
+        with self.assertRaisesRegex(RuntimeError, '无法识别宠物栏编号'):
+            self.run_scan({}, page_error=RuntimeError('无法识别宠物栏编号'))
+        self.mouse.click.assert_not_called()
+        self.mouse.scroll.assert_not_called()
+        self.read_row.assert_not_called()
+        self.assertFalse(self.index_path.exists())
+        self.assertEqual(self.page_ocr.call_count, 3)
+
+    def test_unreadable_page_after_turn_retries_without_double_click(self):
+        top = select_pets.Pet('小芽狐', (100, 300), 95)
+        records = self.run_scan({(1, 1): ([top], True)}, max_pages=2,
+                                page_error=[1, 1, 1, RuntimeError('短暂漏识别'), 2, 2, 2])
+        self.assertEqual(len(records), 60)
+        self.mouse.click.assert_called_once()
+
+    def test_wrong_page_after_turn_never_publishes(self):
+        with self.assertRaisesRegex(RuntimeError, '应为 2 号奇波小屋'):
+            self.run_scan({}, max_pages=2, page_error=[1, 1, 1, 3, 3, 3])
+        self.assertFalse(pet_store.scan_draft_path(self.index_path).exists())
+
+    def test_returns_to_one_before_scanning(self):
+        top = select_pets.Pet('小芽狐', (100, 300), 95)
+        records = self.run_scan({(1, 1): ([top], True)}, start_page=3)
+        self.assertEqual(records[0]['name'], '小芽狐')
+        self.assertEqual(self.mouse.click.call_count, 2)
 
     def test_stops_before_scroll_when_move_to_does_not_reach_pet_list(self):
-        cursor = {'position': (0, 0)}
-        with (
-            tempfile.TemporaryDirectory() as directory,
-            patch.object(pet_initializer.calibration, 'validate_resolution', side_effect=lambda size: size),
-            patch.object(pet_initializer.calibration, 'foreground_window', return_value=self.hwnd),
-            patch.object(pet_initializer.calibration, 'client_size', return_value=self.size),
-            patch.object(pet_initializer.calibration, 'capture_visible_client', return_value=self.image),
-            patch.object(pet_initializer, 'LOG_PATH', Path(directory) / 'initialization.log'),
-            patch.object(pet_initializer, 'read_page_number', return_value=1),
-            patch.object(select_pets, 'read_pets', return_value=([], True)),
-            patch.object(select_pets, 'client_to_screen', side_effect=lambda _hwnd, point: point),
-            patch.object(pet_initializer.pyinput, 'moveTo'),
-            patch.object(pet_initializer.pyinput, 'position', side_effect=lambda: cursor['position']),
-            patch.object(pet_initializer.pyinput, 'scroll') as scroll,
-            patch.object(pet_initializer.pyinput, 'click') as click,
-        ):
-            with self.assertRaisesRegex(RuntimeError, '鼠标未移动到宠物列表中心'):
-                pet_initializer.initialize(
-                    self.hwnd, 'Test game', self.size, self.regions, object(), 0.2,
-                    index_path=Path(directory) / 'pet_index.json',
-                    emit=lambda _message: None, sleep=lambda _seconds: None,
-                )
-
-        scroll.assert_not_called()
-        click.assert_not_called()
+        top = select_pets.Pet('上方宠物', (100, 300), 95)
+        with self.assertRaisesRegex(RuntimeError, '鼠标移动失败'):
+            self.run_scan({(1, 1): ([top], True)}, cursor_moves=False)
+        self.mouse.moveTo.assert_called_once_with(*select_pets.center(self.regions['pet_row_1']), _pause=False)
+        self.mouse.scroll.assert_not_called()
+        self.mouse.click.assert_not_called()
 
     def test_scan_does_not_register_tasks_before_name_review(self):
         top = select_pets.Pet('待确认宠物', (100, 300), 95)
-        records, *_ = self.run_scan((1,), (((top,), True), ([], False)))
+        records = self.run_scan({(1, 1): ([top], True)})
         self.assertEqual(records[0]['name'], '待确认宠物')
+        self.assertEqual(select_pets.load_progress(self.index_path), {})
 
     def test_debug_disabled_does_not_create_crop_directories(self):
         top = select_pets.Pet('普通宠物', (100, 300), 95)
-        with tempfile.TemporaryDirectory() as directory:
-            log_path = Path(directory) / 'ocr_debug' / 'initialization.log'
-            cursor = {'position': (0, 0)}
-            with (
-                patch.object(pet_initializer.calibration, 'validate_resolution', side_effect=lambda size: size),
-                patch.object(pet_initializer.calibration, 'foreground_window', return_value=self.hwnd),
-                patch.object(pet_initializer.calibration, 'client_size', return_value=self.size),
-                patch.object(pet_initializer.calibration, 'capture_visible_client', return_value=self.image),
-                patch.object(pet_initializer, 'LOG_PATH', log_path),
-                patch.object(pet_initializer, 'read_page_number', return_value=1),
-                patch.object(select_pets, 'read_pets', side_effect=[((top,), True), ([], False)]) as read_pets,
-                patch.object(select_pets, 'client_to_screen', side_effect=lambda _hwnd, point: point),
-                patch.object(pet_initializer.pyinput, 'moveTo', side_effect=lambda *args, **kwargs: cursor.update(position=args)),
-                patch.object(pet_initializer.pyinput, 'position', side_effect=lambda: cursor['position']),
-                patch.object(pet_initializer.pyinput, 'scroll'),
-                patch.object(pet_initializer.pyinput, 'click'),
-                patch.object(select_pets, 'load_progress', return_value={}),
-                patch.object(select_pets, 'save_progress'),
-                patch.object(pet_initializer, 'save_index'),
-            ):
-                pet_initializer.initialize(
-                    self.hwnd, 'Test game', self.size, self.regions, object(), 0.2,
-                    index_path=Path(directory) / 'pet_index.json', emit=lambda _message: None,
-                    sleep=lambda _seconds: None,
-                )
-            self.assertFalse(log_path.parent.exists())
-            self.assertEqual([entry.kwargs['on_label'] for entry in read_pets.call_args_list], [None, None])
+        self.run_scan({(1, 1): ([top], True)})
+        self.assertFalse(self.log_path.parent.exists())
+        self.assertEqual([entry.kwargs['on_label'] for entry in self.read_row.call_args_list], [None] * 6)
 
 
 if __name__ == '__main__':

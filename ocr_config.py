@@ -2,20 +2,22 @@
 
 from __future__ import annotations
 
+import os
+import sys
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from typing import Any
 
 import yaml
 
+import user_data
 
-ROOT = Path(__file__).resolve().parent
-CONFIG_PATH = ROOT / 'config.yaml'
+
+CONFIG_PATH = user_data.OCR_CONFIG_PATH
 DEFAULT_PET_NAME_CONFIDENCE = 0.80
 
 _CN_OCR_DEFAULTS: dict[str, Any] = {
     'rec_model_name': 'ch_PP-OCRv5',
-    'det_model_name': 'ch_PP-OCRv5_det',
+    'det_model_name': 'naive_det',
     'rec_model_backend': 'onnx',
     'det_model_backend': 'onnx',
     'device': 'cpu',
@@ -120,7 +122,11 @@ def load_cnocr_config(config_path: str | Path = CONFIG_PATH) -> dict[str, Any]:
             continue
         model_path = Path(value).expanduser()
         if not model_path.is_absolute():
-            model_path = path.parent / model_path
+            base = path.parent
+            origin = base / 'config-origin.json'
+            if path == CONFIG_PATH.resolve() and origin.is_file() and not (base / model_path).exists():
+                base = Path(user_data.read_json(origin))
+            model_path = base / model_path
         result[key] = str(model_path.resolve())
     return result
 
@@ -146,6 +152,17 @@ def save_pet_name_confidence(value, config_path: str | Path = CONFIG_PATH) -> No
     threshold = validate_pet_name_confidence(value)
     path = Path(config_path).expanduser().resolve()
     config = _read_config(path)
+    if 'cnocr' not in config:
+        template = user_data.RESOURCE_DIR / 'config.yaml'
+        if template.is_file():
+            seeded = yaml.safe_load(template.read_text(encoding='utf-8')) or {}
+            if isinstance(seeded, dict):
+                for key, item in seeded.items():
+                    config.setdefault(key, item)
+        config.setdefault('device', _CN_OCR_DEFAULTS['device'])
+        config.setdefault('cnocr', {
+            key: value for key, value in _CN_OCR_DEFAULTS.items() if key != 'device'
+        })
     config['pet_name_confidence'] = threshold
     _write_config(path, config)
 
@@ -176,10 +193,21 @@ def save_cnocr_device(device: str = 'cpu', config_path: str | Path = CONFIG_PATH
     return normalized
 
 
+def _prepare_rapidocr():
+    # CnOCR 2.3.3 / CnSTD 1.2.8 still import the pre-3.10.1 name.
+    try:
+        import rapidocr.utils.model_resolver as resolver
+    except ImportError:
+        return
+    if not hasattr(resolver, 'resolve_model_key') and hasattr(resolver, 'route_to_model_key'):
+        resolver.resolve_model_key = resolver.route_to_model_key
+
+
 def available_pet_recognition_models(backend: str) -> tuple[str, ...]:
     """Return freely available recognition models supported by ONNX only."""
     if backend != 'onnx':
         return ()
+    _prepare_rapidocr()
     from cnocr import REC_AVAILABLE_MODELS
 
     registered = REC_AVAILABLE_MODELS.all_models()
@@ -190,6 +218,7 @@ def available_detection_models(backend: str) -> tuple[str, ...]:
     """Return CnOCR's built-in option and supported CnSTD detectors."""
     if backend != 'onnx':
         return ()
+    _prepare_rapidocr()
     from cnocr import DET_AVAILABLE_MODELS
 
     registered = DET_AVAILABLE_MODELS.all_models()
@@ -228,14 +257,7 @@ def save_cnocr_detection_model(model_name: str, config_path: str | Path = CONFIG
 
 def _write_config(path, config):
     content = yaml.safe_dump(config, allow_unicode=True, sort_keys=False)
-    stream = NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent, delete=False)
-    temp = Path(stream.name)
-    try:
-        with stream:
-            stream.write(content)
-        temp.replace(path)
-    finally:
-        temp.unlink(missing_ok=True)
+    user_data.write_bytes(path, content.encode('utf-8'))
 
 
 def create_cnocr_engine():
@@ -248,11 +270,15 @@ def create_cnocr_engine():
     options['rec_model_backend'] = 'onnx'
     options['det_model_backend'] = 'onnx'
     device = str(options.pop('device', 'cpu')).strip().lower()
+    # The launcher selects a verified environment without overwriting migrated YAML.
+    if model_dir := os.environ.get('KIBO_MODEL_DIR'):
+        device = os.environ.get('KIBO_DEVICE', device)
+        for kind in ('rec', 'det'):
+            key = f'{kind}_model_name'
+            if options[key] == _CN_OCR_DEFAULTS[key] and not options.get(f'{kind}_root'):
+                options.setdefault(f'{kind}_model_fp', str(Path(model_dir) / f'{kind}.onnx'))
 
     try:
-        import os
-        import sys
-
         if device == 'gpu' and sys.platform == 'win32' and hasattr(os, 'add_dll_directory'):
             site_packages = Path(sys.prefix) / 'Lib' / 'site-packages'
             dll_dirs = (
@@ -270,22 +296,14 @@ def create_cnocr_engine():
                 if dll_dir.is_dir():
                     _DLL_DIRECTORY_HANDLES.append(os.add_dll_directory(str(dll_dir)))
 
-        # Compatibility shim: cnstd 1.2.8 / cnocr 2.3.3 import resolve_model_key,
-        # which rapidocr 3.10.1 renamed to route_to_model_key (identical signature).
-        try:
-            import rapidocr.utils.model_resolver as _model_resolver
-
-            if (not hasattr(_model_resolver, 'resolve_model_key')
-                    and hasattr(_model_resolver, 'route_to_model_key')):
-                _model_resolver.resolve_model_key = _model_resolver.route_to_model_key
-        except ImportError:
-            pass
-
+        _prepare_rapidocr()
         from cnocr import CnOcr, REC_AVAILABLE_MODELS
     except ImportError as error:
         raise RuntimeError(f'CnOCR 导入失败：{error}') from error
 
     use_cuda = device == 'gpu' and cuda_provider_available()
+    if not use_cuda and os.environ.get('KIBO_DEVICE') == 'gpu':
+        raise RuntimeError('当前运行环境无法使用 CUDA，请切换到 CPU。')
     if use_cuda:
         import onnxruntime
 

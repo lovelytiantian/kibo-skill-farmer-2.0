@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import ocr_config
+from migration import initialize_user_data
 
 
 class OcrConfigTests(unittest.TestCase):
@@ -62,15 +63,44 @@ class OcrConfigTests(unittest.TestCase):
             self.assertEqual(ocr_config.load_cnocr_config(path)['det_model_name'],
                              'multi_PP-OCRv6_det_small')
 
-    def test_default_yaml_preserves_configured_models(self):
-        config = ocr_config.load_cnocr_config()
+    def test_clean_install_defaults_to_cpu_without_user_yaml(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'config.yaml'
+            with patch.object(ocr_config, 'CONFIG_PATH', path):
+                config = ocr_config.load_cnocr_config(path)
+                self.assertFalse(path.exists())
 
-        self.assertEqual(config['rec_model_name'], 'densenet_lite_136-gru')
-        self.assertEqual(config['det_model_name'], 'ch_PP-OCRv5_det')
+        self.assertEqual(config['rec_model_name'], 'ch_PP-OCRv5')
+        self.assertEqual(config['det_model_name'], 'naive_det')
         self.assertEqual(config['rec_model_backend'], 'onnx')
         self.assertNotIn('context', config)
         self.assertEqual(config['det_model_backend'], 'onnx')
-        self.assertEqual(config['device'], 'gpu')
+        self.assertEqual(config['device'], 'cpu')
+
+    def test_saving_confidence_keeps_naive_detector_when_yaml_is_incomplete(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'config.yaml'
+            path.write_text('pet_name_confidence: 0.8\n', encoding='utf-8')
+            ocr_config.save_pet_name_confidence(0.8, path)
+            config = ocr_config.load_cnocr_config(path)
+            saved = path.read_text(encoding='utf-8')
+
+        self.assertEqual(config['det_model_name'], 'naive_det')
+        self.assertIn('naive_det', saved)
+
+    def test_migrated_yaml_preserves_relative_model_location_and_device(self):
+        with tempfile.TemporaryDirectory() as directory:
+            old = Path(directory) / 'old'
+            user = Path(directory) / 'user'
+            old.mkdir()
+            (old / 'config.yaml').write_text(
+                'device: gpu\ncnocr:\n  rec_model_fp: models/custom.onnx\n', encoding='utf-8')
+            initialize_user_data(old, user)
+            path = user / 'config.yaml'
+            with patch.object(ocr_config, 'CONFIG_PATH', path):
+                config = ocr_config.load_cnocr_config(path)
+            self.assertEqual(config['device'], 'gpu')
+            self.assertEqual(config['rec_model_fp'], str(old / 'models/custom.onnx'))
 
     def test_saving_gpu_requires_cuda_provider(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -91,7 +121,7 @@ class OcrConfigTests(unittest.TestCase):
         with patch.dict(sys.modules, {'cnocr': fake_cnocr, 'onnxruntime': fake_ort}), patch.object(
             ocr_config, 'load_cnocr_config', return_value={
                 'rec_model_name': 'densenet_lite_136-gru', 'det_model_name': 'ch_PP-OCRv5_det',
-                'rec_model_backend': 'onnx', 'det_model_backend': 'onnx', 'device': 'cpu',
+                'rec_model_backend': 'onnx', 'det_model_backend': 'onnx', 'device': 'gpu',
             },
         ), patch.object(ocr_config, 'cuda_provider_available', return_value=True):
             ocr_config.create_cnocr_engine()
@@ -171,7 +201,7 @@ class OcrConfigTests(unittest.TestCase):
         with patch.dict(sys.modules, {'cnocr': fake_cnocr, 'onnxruntime': fake_ort}), patch.object(
             ocr_config, 'load_cnocr_config', return_value={
                 'rec_model_name': 'custom_rec', 'det_model_name': 'multi_PP-OCRv6_det_small',
-                'rec_model_backend': 'pytorch', 'det_model_backend': 'pytorch', 'context': 'cuda:0',
+                'rec_model_backend': 'pytorch', 'det_model_backend': 'pytorch', 'device': 'gpu',
                 'det_more_configs': {'box_thresh': 0.4},
             },
         ), patch.object(ocr_config, 'cuda_provider_available', return_value=True):

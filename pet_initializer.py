@@ -17,14 +17,18 @@ import pydirectinput as pyinput
 from PIL import Image, ImageOps
 
 import ocr_region_check as calibration
+from migration import initialize_user_data
 from ocr_config import DEFAULT_PET_NAME_CONFIDENCE, load_pet_name_confidence
+from pet_store import save_scan_draft
 import select_pets
+from user_data import INITIALIZATION_LOG, PET_DATA_PATH
 
 
-INDEX_PATH = select_pets.PROGRESS_PATH
-LOG_PATH = calibration.ROOT / 'ocr_debug' / 'initialization.log'
+INDEX_PATH = PET_DATA_PATH
+LOG_PATH = INITIALIZATION_LOG
 LOGGER = logging.getLogger('pet_initializer')
 PAGE_LIMIT = 200
+DEFAULT_PAGES = 20
 DEFAULT_RECOGNITION_DELAY = 0.8
 DEFAULT_WINDOW_ACTIVATION_DELAY = 1.0
 
@@ -44,13 +48,11 @@ def read_page_number(image: Image.Image, box, ocr_engine, debug_dir: Path | None
     results = []
     for candidate in (crop, ImageOps.autocontrast(crop)):
         result = select_pets.ocr_text(candidate, ocr_engine)
-        text = re.sub(r'[^0-9０-９]', '', result.get('text', ''))
+        text = result.get('text') or ''
         results.append(text)
-        digits = re.search(r'\d+', text)
-        if not digits:
-            digits = re.search(r'[０-９]+', text)
-        if digits:
-            page = int(digits.group().translate(str.maketrans('０１２３４５６７８９', '0123456789')))
+        digits = re.findall(r'[0-9０-９]+', text)
+        if len(digits) == 1:
+            page = int(digits[0])
             if 1 <= page <= PAGE_LIMIT:
                 return page
     raise RuntimeError(
@@ -58,32 +60,16 @@ def read_page_number(image: Image.Image, box, ocr_engine, debug_dir: Path | None
     )
 
 
-def detect_empty(image: Image.Image, box, ocr_engine, rows=4) -> bool:
-    x, y, right, bottom = box
-    names, text_seen = select_pets.read_pets(image, box, ocr_engine, rows=rows)
-    return not names or not text_seen
-
-
-def save_index(path: Path, title: str, size, records):
-    payload = select_pets.load_pet_data(path)
-    payload.update({
-        'schema_version': 1,
-        'initialized': True,
-        'window': {'title': title, 'client_width': size[0], 'client_height': size[1]},
-        'scan_order': True,
-        'scan_includes_empty_slots': True,
-        'records': records,
-    })
-    select_pets.save_pet_data(path, payload)
-
-
 def initialize(hwnd, title, size, regions, ocr_engine, recognition_delay=DEFAULT_RECOGNITION_DELAY,
                index_path=INDEX_PATH, emit=print, sleep=time.sleep,
                region_size=calibration.REFERENCE_SIZE, *,
                page_turn_interval=select_pets.DEFAULT_PAGE_TURN_INTERVAL, debug=False,
                pet_scroll_duration=select_pets.DEFAULT_PET_SCROLL_DURATION,
-               min_confidence=DEFAULT_PET_NAME_CONFIDENCE):
-    """Scan pages in UI order; stop when either visible upper/list or bottom is empty."""
+               min_confidence=DEFAULT_PET_NAME_CONFIDENCE, scan_id=None,
+               max_pages=DEFAULT_PAGES):
+    """Scan all configured slots, including empty pages; only publish a complete draft."""
+    if type(max_pages) is not int or not 1 <= max_pages <= PAGE_LIMIT:
+        raise ValueError(f'仓库栏数必须是 1～{PAGE_LIMIT} 的整数。')
     slice_dirs = ({'top': LOG_PATH.parent / 'top', 'bottom': LOG_PATH.parent / 'bottom'}
                   if debug else {})
     if debug:
@@ -93,10 +79,9 @@ def initialize(hwnd, title, size, regions, ocr_engine, recognition_delay=DEFAULT
                 old_slice.unlink()
     size = calibration.validate_resolution(tuple(size))
     regions = calibration.scale_regions(regions, region_size, size)
-    missing_rows = [f'pet_row_{row}' for row in range(1, 7)
-                    if f'pet_row_{row}' not in regions]
-    if missing_rows:
-        raise ValueError('缺少 6 个宠物行选区，请重新标定：' + '、'.join(missing_rows))
+    missing = [key for key, _ in calibration.WAREHOUSE_REGIONS if key not in regions]
+    if missing:
+        raise ValueError('缺少仓库选区，请重新标定：' + '、'.join(missing))
     if not math.isfinite(recognition_delay) or recognition_delay < 0:
         raise ValueError('识别延迟必须为非负的有限秒数。')
     if not math.isfinite(page_turn_interval) or page_turn_interval < 0:
@@ -113,15 +98,8 @@ def initialize(hwnd, title, size, regions, ocr_engine, recognition_delay=DEFAULT
         if calibration.client_size(hwnd) != size:
             raise RuntimeError('游戏客户区尺寸改变，初始化已停止。')
 
-    page_marker = None
-
     def click(region):
-        nonlocal page_marker
         ensure_game()
-        if region in ('pet_page_arrow', 'pet_page_left_arrow'):
-            before = capture()
-            page_box = regions['pet_page_number']
-            page_marker = before.crop(page_box).convert('L').tobytes()
         client_point = select_pets.center(regions[region])
         screen_point = select_pets.client_to_screen(hwnd, client_point)
         pyinput.click(*screen_point, _pause=False)
@@ -137,11 +115,9 @@ def initialize(hwnd, title, size, regions, ocr_engine, recognition_delay=DEFAULT
             )
         return image
 
-    def scan_pet_rows(page, first_row, last_row, viewport):
+    def recognize_rows(image, page, first_row, last_row, viewport):
         """Capture a viewport and recognize each separately calibrated name row."""
-        sleep(recognition_delay)
-        image = capture()
-        all_pets, chinese_seen = [], False
+        all_pets = []
         for row_number in range(first_row, last_row + 1):
             region = f'pet_row_{row_number}'
             box = regions[region]
@@ -160,12 +136,11 @@ def initialize(hwnd, title, size, regions, ocr_engine, recognition_delay=DEFAULT
                                 result['score'], result['accepted_name'],
                                 result['rejection_reason'], filename)
                 on_label = save_label
-            pets, row_seen = select_pets.read_pet_line(
+            pets, _ = select_pets.read_pet_line(
                 image, box, ocr_engine, on_label=on_label, row_number=row_number,
                 min_confidence=min_confidence)
             all_pets.extend(pets)
-            chinese_seen |= row_seen
-        return all_pets, chinese_seen
+        return all_pets
 
     def scroll_pet_list():
         """Scroll the pet list directly to its lower region."""
@@ -194,46 +169,56 @@ def initialize(hwnd, title, size, regions, ocr_engine, recognition_delay=DEFAULT
                     point, actual, is_admin_process=admin_flag, win32_error=win32_error,
                 )
             )
-        ensure_game()
-        select_pets.scroll_pet_list(pyinput.scroll, pet_scroll_duration, sleep=sleep)
 
-    def wait_for_page_change(page, arrow_region='pet_page_arrow'):
-        """Allow the game animation to finish before retrying an unconfirmed click."""
-        nonlocal page_marker
-        if page_turn_interval:
-            sleep(page_turn_interval)
-        image = capture()
-        page_box = regions['pet_page_number']
-        current_marker = image.crop(page_box).convert('L').tobytes()
-        if page_marker is None or current_marker != page_marker:
-            emit(f'已确认切换离开 {page} 号宠物栏，继续扫描。')
-            page_marker = current_marker
-            return page + (-1 if arrow_region == 'pet_page_left_arrow' else 1)
-        LOGGER.warning('page %s did not change after click on %s', page, arrow_region)
-        return page
+        def scroll(amount):
+            ensure_game()
+            pyinput.scroll(amount)
+
+        select_pets.scroll_pet_list(scroll, pet_scroll_duration, sleep=sleep)
+
+    page_box = regions['pet_page_number']
+
+    def checked_capture(expected=None):
+        """Validate the actual label, never infer a page from changed pixels."""
+        for attempt in range(3):
+            if attempt:
+                sleep(max(0.25, recognition_delay))
+            image = capture()
+            try:
+                number = read_page_number(image, page_box, ocr_engine,
+                                          debug_dir=LOG_PATH.parent if debug else None)
+            except RuntimeError as error:
+                message = str(error)
+            else:
+                if expected is None or number == expected:
+                    return image, number
+                message = f'应为 {expected} 号奇波小屋，实际识别为 {number} 号。'
+            emit(f'栏号复核 {attempt + 1}/3：{message}')
+        raise RuntimeError(f'{message} 连续复核失败，已停止；请检查栏数及标定。')
+
+    def turn(current, direction):
+        arrow = 'pet_page_arrow' if direction == 1 else 'pet_page_left_arrow'
+        expected = current + direction
+        click(arrow)
+        sleep(page_turn_interval)
+        return checked_capture(expected)[1]
+
+    def scan_pet_rows(page, first_row, last_row, viewport):
+        sleep(recognition_delay)
+        image, _ = checked_capture(page)
+        pets = recognize_rows(image, page, first_row, last_row, viewport)
+        ensure_game()
+        return pets
 
     emit('等待识别延迟后读取当前宠物栏编号…')
     # Read first: do not click left when already on page 1 (wrapping may jump to last).
     sleep(recognition_delay)
-    image = capture()
-    page = read_page_number(
-        image, regions['pet_page_number'], ocr_engine,
-        debug_dir=LOG_PATH.parent if debug else None,
-    )
-    emit(f'当前宠物栏：{page}号；准备回到 1 号栏。')
-    for _ in range(PAGE_LIMIT):
-        if page == 1:
-            break
-        click('pet_page_left_arrow')
-        updated = wait_for_page_change(page, arrow_region='pet_page_left_arrow')
-        if updated >= page:
-            raise RuntimeError(f'点击左箭头后页码没有减小（{page} → {updated}）。')
-        page = updated
-    else:
-        raise RuntimeError('返回 1 号宠物栏时达到最大切换次数。')
+    _, page = checked_capture()
+    emit(f'当前奇波小屋：{page}号；准备回到 1 号奇波小屋。')
+    while page > 1:
+        page = turn(page, -1)
 
     records = []
-    seen_pages = set()
 
     def append_grid_records(page_number, pets, first_row, last_row, viewport):
         names = {(pet.row, pet.column): pet.name for pet in pets}
@@ -249,76 +234,31 @@ def initialize(hwnd, title, size, regions, ocr_engine, recognition_delay=DEFAULT
                     'scan_order': len(records),
                 })
 
-    for scan_index in range(PAGE_LIMIT):
-        seen_pages.add(page)
-        emit(f'{page}号栏编号已确认，等待列表刷新后识别 1 至 4 行…')
-        pets, text_seen = scan_pet_rows(page, 1, 4, 'top')
-        if not pets:
-            emit(f'{page}号栏上半区未识别到有效宠物（OCR中文={text_seen}），扫描结束。')
-            break
+    while True:
+        emit(f'扫描第 {page}/{max_pages} 号奇波小屋，等待列表刷新后识别 1 至 4 行…')
+        pets = scan_pet_rows(page, 1, 4, 'top')
         append_grid_records(page, pets, 1, 4, 'top')
-        emit(f'{page}号栏上半区：识别 {len(pets)} 个宠物：' +
+        emit(f'{page}号奇波小屋上半区：识别 {len(pets)} 个宠物：' +
              '、'.join(pet.name for pet in pets))
 
         # Scroll down for rows 5-6. Changing pages resets the list to its top.
-        LOGGER.info('page %s rows 1-4 OCR complete chinese=%s pets=%s; scrolling down next',
-                    page, text_seen, len(pets))
         scroll_pet_list()
-        emit(f'{page}号栏已发出向下滚动，等待列表稳定后识别第 5 至 6 行…')
-        bottom_pets, bottom_text_seen = scan_pet_rows(page, 5, 6, 'bottom')
+        emit(f'{page}号奇波小屋已发出向下滚动，等待列表稳定后识别第 5 至 6 行…')
+        bottom_pets = scan_pet_rows(page, 5, 6, 'bottom')
         append_grid_records(page, bottom_pets, 5, 6, 'bottom')
-        if not bottom_pets:
-            emit(f'{page}号栏下半区未识别到有效宠物（OCR中文={bottom_text_seen}），扫描结束。')
-            break
-        emit(f'{page}号栏下方两行：识别 {len(bottom_pets)} 个宠物：' +
+        emit(f'{page}号奇波小屋下方两行：识别 {len(bottom_pets)} 个宠物：' +
              '、'.join(pet.name for pet in bottom_pets))
 
-        click('pet_page_arrow')
-        next_page = wait_for_page_change(page)
-        if next_page == page:
-            # A non-changing page number is a safe endpoint; do not OCR the old page as new data.
-            emit(f'点击右箭头后仍为 {page}号栏，已到最后一栏。')
+        if page == max_pages:
             break
-        if next_page in seen_pages:
-            raise RuntimeError(f'右箭头将宠物栏切换到已扫描的 {next_page} 号栏。')
-        page = next_page
-    else:
-        raise RuntimeError(f'扫描达到上限 {PAGE_LIMIT} 页。')
+        page = turn(page, 1)
 
     if not any(record['name'] for record in records):
         raise RuntimeError('没有扫描到任何宠物记录；未保存初始化状态。')
-    save_index(index_path, title, size, records)
-    emit(f'初始化扫描完成：暂存 {len(records)} 条宠物位置记录，等待名称确认后登记任务。')
+    ensure_game()
+    save_scan_draft(index_path, title, size, records, scan_id)
+    emit(f'扫描完成：暂存 {len(records)} 格，等待确认导入仓库位置。')
     return records
-
-
-def load_index(path=INDEX_PATH):
-    data = select_pets.load_pet_data(path)
-    if data.get('schema_version') != 1 or data.get('initialized') is not True:
-        raise ValueError('宠物索引格式无效或尚未初始化。')
-    records = data.get('records')
-    if not isinstance(records, list) or not records:
-        raise ValueError('宠物索引没有扫描记录。')
-    allowed_rows = {'top': range(1, 5), 'bottom': range(5, 7)}
-    for order, record in enumerate(records):
-        if record.get('scan_order') != order or not isinstance(record.get('name'), str):
-            raise ValueError('宠物索引扫描顺序或名称无效。')
-        if type(record.get('page')) is not int or record['page'] < 1:
-            raise ValueError('宠物栏号无效。')
-        if 'row' not in record and 'column' not in record and type(record.get('x')) is int and type(record.get('y')) is int:
-            continue  # Read existing coordinate-based indices until a fresh initialization.
-        if any(type(record.get(field)) is not int for field in ('row', 'column')):
-            raise ValueError('宠物行号或列号无效。')
-        viewport = record.get('viewport', 'top')
-        row = record['row']
-        # Older indexes stored bottom rows relative to the scrolled viewport.
-        if viewport == 'bottom' and row in (1, 2):
-            row += 4
-        if (not isinstance(viewport, str) or row not in allowed_rows.get(viewport, ())
-                or not 1 <= record['column'] <= select_pets.COLUMNS):
-            raise ValueError('宠物行号或列号超出有效范围。')
-        record['row'] = row
-    return data
 
 
 def find_similar_names(records):
@@ -358,38 +298,6 @@ def _similar_name_distance(first, second):
     return None
 
 
-def rename_index_task(old_name: str, new_name: str, path=INDEX_PATH):
-    """Rename task labels in the scan index while leaving IDs, page and coordinates intact."""
-    data = load_index(path)
-    old_key = select_pets.normalize(old_name)
-    new_key = select_pets.normalize(new_name)
-    for record in data['records']:
-        if select_pets.normalize(record['name']) == old_key:
-            record['name'] = new_key
-    select_pets.save_pet_data(path, data)
-
-
-def delete_index_tasks(names, path=INDEX_PATH, *, progress=None):
-    """Remove selected scan records and optionally commit the updated task progress."""
-    deleted_names = {select_pets.normalize(name) for name in names}
-    data = select_pets.load_pet_data(path)
-    old_records = data['records']
-    records = [record for record in old_records
-               if select_pets.normalize(record['name']) not in deleted_names]
-    removed = len(old_records) - len(records)
-    if not removed and progress is None:
-        return 0
-    for order, record in enumerate(records):
-        record['scan_order'] = order
-    data['records'] = records
-    if not records:
-        data['initialized'] = False
-    if progress is not None:
-        data['progress'] = progress
-    select_pets.save_pet_data(path, data)
-    return removed
-
-
 def main():
     calibration.enable_dpi_awareness()
     parser = argparse.ArgumentParser()
@@ -400,8 +308,16 @@ def main():
     parser.add_argument('--recognition-delay', type=float, default=DEFAULT_RECOGNITION_DELAY)
     parser.add_argument('--window-activation-delay', type=float, default=DEFAULT_WINDOW_ACTIVATION_DELAY)
     parser.add_argument('--window-title')
+    parser.add_argument('--hwnd', type=int)
+    parser.add_argument('--scan-id', type=uuid.UUID)
+    parser.add_argument('--max-pages', type=int, default=DEFAULT_PAGES)
     parser.add_argument('--debug', action='store_true')
     args = parser.parse_args()
+    try:
+        initialize_user_data()
+    except (OSError, ValueError) as error:
+        print(f'无法迁移用户数据：{error}', file=sys.stderr)
+        return 1
     LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(
         filename=LOG_PATH, filemode='w', level=logging.INFO,
@@ -424,12 +340,14 @@ def main():
         title, calibration_size, raw_regions = select_pets.load_config(args.regions)
         logger.info('regions=%s calibration_size=%s', args.regions, calibration_size)
         target_title = args.window_title or title
-        selected = next(((handle, window_title) for handle, window_title in calibration.list_windows()
-                         if window_title == target_title), None)
-        if selected is None or target_title != title:
-            raise RuntimeError(f'找不到与区域标定「{title}」匹配的游戏窗口。')
-        hwnd = selected[0]
-        regions = dict(raw_regions)
+        matches = [handle for handle, window_title in calibration.list_windows()
+                   if window_title == target_title and (args.hwnd is None or handle == args.hwnd)]
+        if len(matches) != 1 or target_title != title:
+            raise RuntimeError(f'无法唯一确定与区域标定「{title}」匹配的游戏窗口，请刷新重选。')
+        hwnd = matches[0]
+        missing = [label for key, label in calibration.WAREHOUSE_REGIONS if key not in raw_regions]
+        if missing:
+            raise ValueError('请先标定仓库：' + '、'.join(missing))
         logger.info('selected hwnd=%s title=%s is_admin=%s', hwnd, target_title, calibration.is_admin())
         emit('正在激活游戏窗口…')
         calibration.activate_window(hwnd)
@@ -453,7 +371,7 @@ def main():
         )
         index = initialize(
             hwnd, title, size, raw_regions, ocr_engine,
-            emit=emit, region_size=calibration_size,
+            emit=emit, region_size=calibration_size, scan_id=args.scan_id, max_pages=args.max_pages,
             recognition_delay=args.recognition_delay,
             min_confidence=min_confidence,
             page_turn_interval=args.page_turn_interval,

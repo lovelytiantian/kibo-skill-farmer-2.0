@@ -10,7 +10,6 @@ from __future__ import annotations
 import ctypes
 from contextlib import contextmanager
 import ctypes.wintypes
-import json
 import tkinter as tk
 import time
 from ctypes import wintypes
@@ -20,15 +19,16 @@ from tkinter import filedialog, messagebox, ttk
 
 from PIL import Image, ImageGrab, ImageTk
 
+from migration import initialize_user_data
 from ocr_config import create_cnocr_engine
+from user_data import DEBUG_DIR, REGIONS_PATH, write_json
 
 
 _OCR_ENGINE = None
 
 
-ROOT = Path(__file__).resolve().parent
-OUT_DIR = ROOT / "ocr_debug"
-CONFIG_PATH = OUT_DIR / "regions.json"
+OUT_DIR = DEBUG_DIR
+CONFIG_PATH = REGIONS_PATH
 REGIONS = [
     ("pet_page_left_arrow", "框选：宠物栏左切换箭头"),
     ("pet_page_arrow", "框选：宠物栏切换箭头（通常框右箭头即可）"),
@@ -44,13 +44,18 @@ REGIONS = [
     ("slot_3", "框选：3号角色旁的宠物槽位"),
     ("start_challenge", "框选：开始挑战按钮"),
 ]
-BOTTOM_ROWS = []
 CHALLENGE_REGIONS = [
     ('challenge_dismiss', '点击任意处关闭'),
     ('challenge_retry', '重新挑战本间'),
     ('challenge_edit_team', '编队调整'),
     ('challenge_confirm_team', '编队调整确认'),
 ]
+CALIBRATION_STEPS = (
+    ("奇波小屋 · 列表顶部", "打开小屋并滚到顶部。栏号只框当前编号，每行框全 5 个名字。", REGIONS[:7]),
+    ("奇波小屋 · 列表底部", "滚到底部，框选新露出的第 5、6 行名字。", REGIONS[7:9]),
+)
+WAREHOUSE_REGIONS = REGIONS[:9]
+RUN_REGIONS = REGIONS[9:] + CHALLENGE_REGIONS
 REFERENCE_SIZE = (1920, 1080)
 
 
@@ -341,7 +346,9 @@ def capture_for_region_picker(hwnd: int, dialog: tk.Toplevel, *,
     """Capture the visible game client, temporarily removing app windows from the screen."""
     owner = dialog.master
     owner_was_visible = bool(owner.winfo_viewable())
-    dialog_was_visible = bool(dialog.winfo_viewable())
+    # A newly created dialog may not be mapped yet. withdraw() would then leave it hidden
+    # after capture, so restore it whenever this function hid it.
+    dialog_was_hidden = dialog.state() == 'withdrawn'
     console = get_console_window()
     console_was_visible = bool(console and console != hwnd and window_visible(console))
     dialog.withdraw()
@@ -384,7 +391,7 @@ def capture_for_region_picker(hwnd: int, dialog: tk.Toplevel, *,
         if owner_was_visible:
             owner.deiconify()
             owner.lift()
-        if dialog_was_visible:
+        if not dialog_was_hidden:
             dialog.deiconify()
             dialog.lift()
         dialog.update_idletasks()
@@ -510,6 +517,27 @@ def choose_capture(root, target=None, expected_size=None):
     return result
 
 
+def pick_regions(parent, image, definitions):
+    """Run the existing picker as a modal dialog without quitting the host Tk loop."""
+    previous = parent.grab_current()
+    window = tk.Toplevel(parent)
+    window.withdraw()
+    try:
+        picker = RegionPicker(window, image, definitions, allow_cancel=True)
+        window.protocol("WM_DELETE_WINDOW", picker.cancel)
+        window.bind("<Escape>", lambda _: picker.cancel())
+        window.deiconify()
+        window.lift()
+        window.grab_set()
+        window.focus_force()
+        window.wait_variable(picker.finished)
+        return picker.regions if picker.action == "save" else None
+    finally:
+        window.destroy()
+        if previous is not None and previous.winfo_exists():
+            previous.grab_set()
+
+
 class RegionPicker:
     def __init__(self, root, image: Image.Image, definitions, *, allow_cancel=False):
         self.image = image
@@ -520,6 +548,7 @@ class RegionPicker:
         self.rect_id: int | None = None
         self.allow_cancel = allow_cancel
         self.action = None
+        self.finished = tk.BooleanVar(root)
         self.handles = []
         scale = min(1.0, 1600 / image.width, 900 / image.height,
                     (root.winfo_screenwidth() - 32) / image.width,
@@ -553,7 +582,11 @@ class RegionPicker:
     def pick(self):
         self.root.deiconify()
         self.root.lift()
-        self.root.mainloop()
+        self.root.protocol("WM_DELETE_WINDOW", self.cancel)
+        self.root.bind("<Escape>", lambda _: self.cancel())
+        self.root.wait_variable(self.finished)
+        self.root.protocol("WM_DELETE_WINDOW", self.root.quit)
+        self.root.bind("<Escape>", lambda _: self.root.quit())
         self.root.withdraw()
         self.frame.destroy()
         return self.regions if self.action == "save" else None
@@ -563,11 +596,11 @@ class RegionPicker:
             self.label.config(text=f"{self.index + 1}/{len(self.definitions)}　{self.definitions[self.index][1]}\n拖动框选；保存前可拖动边框调整大小，撤回可重新框选。")
         else:
             self.action = "save"
-            self.root.quit()
+            self.finished.set(True)
 
     def cancel(self):
         self.action = "cancel"
-        self.root.quit()
+        self.finished.set(True)
 
     def undo(self):
         if self.rect_id:
@@ -584,7 +617,8 @@ class RegionPicker:
             self.label.config(text="请先框选区域，再点击保存。")
             return
         coords = self.canvas.coords(self.rect_id)
-        x1, y1, x2, y2 = coords
+        x1, y1, x2, y2 = (max(0, min(value, limit))
+                          for value, limit in zip(coords, self.preview_size * 2))
         if abs(x2 - x1) < 5 or abs(y2 - y1) < 5:
             self.label.config(text="选区太小，请重新框选。")
             return
@@ -680,6 +714,11 @@ def main():
     root.protocol("WM_DELETE_WINDOW", root.quit)
     root.bind("<Escape>", lambda _event: root.quit())
     try:
+        try:
+            initialize_user_data()
+        except (OSError, ValueError) as error:
+            messagebox.showerror("无法迁移用户数据", str(error), parent=root)
+            return
         first_capture = choose_capture(root)
         if first_capture is None:
             return
@@ -702,9 +741,7 @@ def main():
 
 
 def save_report(root, title, image, bottom_image, regions):
-    OUT_DIR.mkdir(exist_ok=True)
-    if CONFIG_PATH.exists():
-        CONFIG_PATH.unlink()
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     report = {
         "captured_at": timestamp,
@@ -724,7 +761,7 @@ def save_report(root, title, image, bottom_image, regions):
         report["ocr"][name] = {"image": path.name, "mode": mode, "text": text}
         print(f"\n[{name}] {path}\nOCR模式：{mode}\n识别结果：\n{text or '（无文字识别结果）'}")
 
-    CONFIG_PATH.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_json(CONFIG_PATH, report)
     print(f"\n区域坐标和 OCR 报告：{CONFIG_PATH}")
     messagebox.showinfo("区域截取完成", f"已保存 {len(regions)} 个区域截图及 OCR 报告。\n\n{OUT_DIR}\n\n请检查截图文件名和 regions.json 中的坐标/识别文字。", parent=root)
 

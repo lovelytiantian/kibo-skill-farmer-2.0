@@ -1,10 +1,17 @@
 @echo off
 cd /d "%~dp0"
-if not exist ".venv\Scripts\python.exe" (
-    python -m venv .venv
+if exist "KiboAssistant.exe" (
+    start "" "KiboAssistant.exe"
+    exit /b
 )
-".venv\Scripts\python.exe" -m pip install -i https://pypi.tuna.tsinghua.edu.cn/simple Pillow pyautogui opencv-python pydirectinput_rgx pyyaml onnxruntime cnocr cnstd
+rem Source checkout: only Python 3.11 + Tk are needed to launch the installer.
+rem bootstrap.py verifies windows-lock.json (PyPI or Tsinghua), Python and models.
+if exist ".venv\Scripts\python.exe" (
+    ".venv\Scripts\python.exe" app.py
+) else (
+    py -3.11 app.py
+)
 if errorlevel 1 (
-    ".venv\Scripts\python.exe" -m pip install Pillow pyautogui opencv-python pydirectinput_rgx pyyaml onnxruntime cnocr cnstd
+    echo Use KiboAssistant.exe without Python, or install Python 3.11 with Tk.
+    pause
 )
-pause

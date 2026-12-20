@@ -1,10 +1,14 @@
 .venv/
+/.build-env/
+/build/
+/dist/
 __pycache__/
 *.py[cod]
 .pytest_cache/
 
 # Local progress and diagnostics; keep the calibration profile.
 /pet_data.json
+/pet_progress.json
 /ocr_debug/*
 !/ocr_debug/regions.json
 *.log

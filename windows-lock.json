@@ -1,0 +1,542 @@
+{
+  "aiohappyeyeballs": [
+    "71/43/1947f06babed6b3f1d7f38b0c767f52df66bfb2bc10b468c4a7de9eceff2/aiohappyeyeballs-2.7.1-py3-none-any.whl",
+    "9243213661e29250eb41368e5daa826fc017156c3b8a11440826b2e3ed376472",
+    15038
+  ],
+  "aiohttp": [
+    "0f/15/52b5e65f02b33686ae49f1518548ae4f5a7adaf31d9d3c54fa12a143137b/aiohttp-3.14.5-cp311-cp311-win_amd64.whl",
+    "6f275c11d1aa6d4c458e05a68be084efe3c55a113d99e3f46a318098e52948fc",
+    512575
+  ],
+  "aiosignal": [
+    "fb/76/641ae371508676492379f16e2fa48f4e2c11741bd63c48be4b12a6b09cba/aiosignal-1.4.0-py3-none-any.whl",
+    "053243f8b92b990551949e63930a839ff0cf0b0ebbe0597b0f3fb19e1a0fe82e",
+    7490
+  ],
+  "annotated-types": [
+    "99/91/8acff4f5e50511b911bbccb72b8628a49c68ce14148cd9f6431094859a90/annotated_types-0.8.0-py3-none-any.whl",
+    "f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0",
+    13427
+  ],
+  "anyio": [
+    "a9/16/7757fb84c819accc7d7e9af5291b261e4abb8627ee040f99e7d35ef2457a/anyio-4.16.0-py3-none-any.whl",
+    "c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026",
+    134521
+  ],
+  "attrs": [
+    "64/b4/17d4b0b2a2dc85a6df63d1157e028ed19f90d4cd97c36717afef2bc2f395/attrs-26.1.0-py3-none-any.whl",
+    "c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309",
+    67548
+  ],
+  "certifi": [
+    "6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl",
+    "7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f",
+    127913
+  ],
+  "charset-normalizer": [
+    "50/92/529dd4a3af41874d0cac3c495ec9622c1457cbe7b8276fa8b767235ab8d2/charset_normalizer-3.5.3-cp311-cp311-win_amd64.whl",
+    "cd5422fd4f8a7859846c9289e310dd95c0d1890c31819667942753e510f88f69",
+    212879
+  ],
+  "click": [
+    "31/7d/164b7ffc8624fe9efb4221bf9af485d5c1e41b9ae118045d2b6dc5457d8b/click-8.5.1-py3-none-any.whl",
+    "8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37",
+    126163
+  ],
+  "cnocr": [
+    "cc/4e/9415372cee150d7f385fa5e939c79ccc3f17ea7262226bad4b6536baf8ef/cnocr-2.3.3-py3-none-any.whl",
+    "9c4eaca0b051d963ed167b855bce3e0c044befed567cbb4be4fd2adf57bc8f66",
+    228058
+  ],
+  "cnstd": [
+    "fd/b3/5a2080775200d1fbbd0f94a4548d5368ad3382e315c9e975dc838dac832f/cnstd-1.2.8-py3-none-any.whl",
+    "72d08133755a07c13debe8b27e4d17a9d992d19321ea689281938f9e9a9bba13",
+    257379
+  ],
+  "colorama": [
+    "d1/d6/3965ed04c63042e047cb6a3e6ed1a63a35087b6a609aa3a15ed8ac56c221/colorama-0.4.6-py2.py3-none-any.whl",
+    "4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6",
+    25335
+  ],
+  "colorlog": [
+    "d4/19/0b6647bf5e331521e55d2b63bfbdc210bd9cd605189273f03614a05f702d/colorlog-6.12.0-py3-none-any.whl",
+    "30d392604e9110045a2c2aeefc27d7a017abbab63f3a8aee594eac0801df784e",
+    12239
+  ],
+  "contourpy": [
+    "98/4b/9bd370b004b5c9d8045c6c33cf65bae018b27aca550a3f657cdc99acdbd8/contourpy-1.3.3-cp311-cp311-win_amd64.whl",
+    "3519428f6be58431c56581f1694ba8e50626f2dd550af225f82fb5f5814d2a42",
+    225234
+  ],
+  "cwevals": [
+    "0c/d0/89df787a28354209df959267b24a56cd6ade8709098e146f286f1ac320e6/cwevals-0.0.1b3-py3-none-any.whl",
+    "3ff43ebab38a553877da8951305924a39a6f30809aae7f567de9ed1104d7ef15",
+    261626
+  ],
+  "cycler": [
+    "e7/05/c19819d5e3d95294a6f5947fb9b9629efb316b96de511b418c53d245aae6/cycler-0.12.1-py3-none-any.whl",
+    "85cef7cff222d8644161529808465972e51340599459b8ac3ccbac5a854e0d30",
+    8321
+  ],
+  "distro": [
+    "12/b3/231ffd4ab1fc9d679809f356cebee130ac7daa00d6d6f3206dd4fd137e9e/distro-1.9.0-py3-none-any.whl",
+    "7bffd925d65168f85027d8da9af6bddab658135b840670a223589bc0c8ef02b2",
+    20277
+  ],
+  "filelock": [
+    "98/67/9a25620cfe8714d1cbc824dfa137726f51c3f96907d03481d59dc4b9a826/filelock-4.7.0-py3-none-any.whl",
+    "4683ff145006a0a568ae9ebcacedab5b7c36974ff1852beb8d24eb543b68769b",
+    250968
+  ],
+  "flatbuffers": [
+    "e6/7f/bcc7654037a71c703a330be75a85a76b0b548c8d0edbfe092a662d268724/flatbuffers-26.12.11-py3-none-any.whl",
+    "d66fbef33012bcb895eed8254f91ced8c3d5ef4ed6019ae3fe96195edd53e6b3",
+    30962
+  ],
+  "fonttools": [
+    "b4/cc/75327e90a05b203871a602f014cd0bcdebda1636cbbc1f5fe2e0879e7377/fonttools-4.69.1-cp311-cp311-win_amd64.whl",
+    "0bac72578753c83e902f44be7c881b8b415569da7ce815a192603729ef30eba8",
+    1862650
+  ],
+  "frozenlist": [
+    "0a/f5/603d0d6a02cfd4c8f2a095a54672b3cf967ad688a60fb9faf04fc4887f65/frozenlist-1.8.0-cp311-cp311-win_amd64.whl",
+    "ac913f8403b36a2c8610bbfd25b8013488533e71e62b4b4adce9c86c8cea905b",
+    44064
+  ],
+  "fsspec": [
+    "6c/c0/a98505f18594f1bce828bb159cec0fcf9860562f1a2c85913409fc8f3d9e/fsspec-2026.9.0-py3-none-any.whl",
+    "8dd6e646e99ea382bd85f97a45e6b526a442d79423a7dc673f1e2756d05fcb5f",
+    221738
+  ],
+  "h11": [
+    "04/4b/29cac41a4d98d144bf5f6d33995617b185d14b22401f75ca86f384e87ff1/h11-0.16.0-py3-none-any.whl",
+    "63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86",
+    37515
+  ],
+  "hf-xet": [
+    "1c/6a/4339ce338aac94277456b0e9fd6dde4c5673fce39980c23c62847777b704/hf_xet-1.8.2-cp38-abi3-win_amd64.whl",
+    "314b8ad7f03acfa754cbe42f4e3776da9b5f5e53ee833a5de529ed098cceaaa2",
+    4147924
+  ],
+  "httpcore": [
+    "7e/f5/f66802a942d491edb555dd61e3a9961140fd64c90bce1eafd741609d334d/httpcore-1.0.9-py3-none-any.whl",
+    "2d400746a40668fc9dec9810239072b40b4484b640a8c38fd654a024c7a1bf55",
+    78784
+  ],
+  "httpcore2": [
+    "3a/99/f09b0debe5548a1c72bda118309d664b281d463670d7afc54094e21784ab/httpcore2-2.18.1-py3-none-any.whl",
+    "7efa2a2bb6ee1c499859276252e65083b7ac434f9781a96c9a6d7178b9eec252",
+    87299
+  ],
+  "httpx": [
+    "82/c6/dddba524648da23345e446e6413530474e19e44122dba752d34ae7c4ae57/httpx-0.29.0-py3-none-any.whl",
+    "6734dcf742ced6e8018e45d3f9f7728975b6b3e1085a24f3e2c056069d858bd1",
+    73532
+  ],
+  "httpx2": [
+    "ec/bc/be583006efe6a5bd50d64d3bbbea90d2bd42a5541868eda4d13359e17d18/httpx2-2.18.1-py3-none-any.whl",
+    "72412b3d2491b60287ed0d261b197e3b1b884212a2054925cc486a8f3d878372",
+    99428
+  ],
+  "huggingface-hub": [
+    "3f/46/7eaf352186f0255785a32016ea418f1f8a835b660a91c2cf14af70474ed5/huggingface_hub-2.8.0-py3-none-any.whl",
+    "e70940e7dda7b2c49d5bfe521d380501322ba9b96c33745318ffd902793c5ad6",
+    874943
+  ],
+  "idna": [
+    "30/a7/caf58945e4b58d65a2e1600a58874c054186ed409c4ea39de423a0862dcb/idna-3.22-py3-none-any.whl",
+    "31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4",
+    70668
+  ],
+  "jinja2": [
+    "62/a1/3d680cbfd5f4b8f15abc1d571870c5fc3e594bb582bc3b64ea099db13e56/jinja2-3.1.6-py3-none-any.whl",
+    "85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67",
+    134899
+  ],
+  "kiwisolver": [
+    "bf/9f/6f9e489c188200e6fb3193935501894811e8c97577c8ffe9033589bf3521/kiwisolver-1.5.1-cp311-cp311-win_amd64.whl",
+    "1a7587dc335f2c0f5bd577fd0540bd16c66006bdb60f759a1059f025e6c4f071",
+    70744
+  ],
+  "lightning-utilities": [
+    "25/f4/ead6e0e37209b07c9baa3e984ccdb0348ca370b77cea3aaea8ddbb097e00/lightning_utilities-0.15.3-py3-none-any.whl",
+    "6c55f1bee70084a1cbeaa41ada96e4b3a0fea5909e844dd335bd80f5a73c5f91",
+    31906
+  ],
+  "markupsafe": [
+    "91/89/f2b509f7bf79352e40117824c1070dbeafd4df67031d3fa98165a3134228/markupsafe-3.0.4-cp311-cp311-win_amd64.whl",
+    "fdb4ca07ab75ffadab4a8b135ad59cdbb3156b99310f3d565370da74a15d6bd3",
+    14328
+  ],
+  "matplotlib": [
+    "66/54/91fe3fdfa29100b4668cbf9721577a10acde6e009694618230e4e7a97527/matplotlib-3.11.2-cp311-cp311-win_amd64.whl",
+    "a24d5fd36e4f0e742c3851dcd20810e56a95633a342e4bf6cb591c678e8fe61f",
+    9329982
+  ],
+  "ml-dtypes": [
+    "16/e0/b8749babde8d45345cd9a7147f7445794958f9b4a39c9020e0695af76d4f/ml_dtypes-0.7.0-cp311-cp311-win_amd64.whl",
+    "15fa56d3b2b31fce16c13935ff8693f95c42620fe0f81e93d1f2cdee19425540",
+    462925
+  ],
+  "mouseinfo": [
+    "28/fa/b2ba8229b9381e8f6381c1dcae6f4159a7f72349e414ed19cfbbd1817173/MouseInfo-0.1.3.tar.gz",
+    "2c62fb8885062b8e520a3cce0a297c657adcc08c60952eb05bc8256ef6f7f6e7",
+    10850
+  ],
+  "mpmath": [
+    "43/e3/7d92a15f894aa0c9c4b49b8ee9ac9850d6e63b03c9c32c0367a13ae62209/mpmath-1.3.0-py3-none-any.whl",
+    "a0b2b9fe80bbcd81a6647ff13108738cfb482d481d826cc0e02f5b35e5c88d2c",
+    536198
+  ],
+  "multidict": [
+    "eb/ca/ef1c311f7b1db7a869f7af2510c707bf4e0e7651d7ea25bc3aa2b8587ac1/multidict-7.3.0-cp311-cp311-win_amd64.whl",
+    "efa5364bb003e5dd4b3c7545e64406253124be01740d97e54cbb9a84bd3986d2",
+    97905
+  ],
+  "networkx": [
+    "9e/c9/b2622292ea83fbb4ec318f5b9ab867d0a28ab43c5717bb85b0a5f6b3b0a4/networkx-3.6.1-py3-none-any.whl",
+    "d47fbf302e7d9cbbb9e2555a0d267983d2aa476bac30e90dfbe5669bd57f3762",
+    2068504
+  ],
+  "numpy": [
+    "c5/31/7fc6239c12bce7e931463251cca4426c465e1876ba3cc785402ef4dd8f4e/numpy-2.4.6-cp311-cp311-win_amd64.whl",
+    "1e254a00cdf42b1e4d5b3d68d33af63268d41340d8885df2ab6470f2e1500147",
+    12608406
+  ],
+  "nvidia-cublas": [
+    "a9/c8/1cffcc871945b15f841dc38b0667cc9c47581e355765f6a334e5718bdf5f/nvidia_cublas-13.11.0.59-py3-none-win_amd64.whl",
+    "d588500dea1bbb55139862456cfb9d869c984ffd408a28f04351a47f19eec3b0",
+    382714188
+  ],
+  "nvidia-cuda-nvrtc": [
+    "9c/ee/fe8d7ad2c5b1622f468679ac61f2d45e046c93e9c53db5a22e8049ce1a02/nvidia_cuda_nvrtc-13.5.79-py3-none-win_amd64.whl",
+    "2c0103d6359b7e4cc772545e61cc0e0c7eb2cc5c20065bd6439293f20eea969f",
+    50215425
+  ],
+  "nvidia-cuda-runtime": [
+    "37/8c/a1a67a5279c74ee8c81645b7525f20fe9a7470015d5af6c6a0146a9b6977/nvidia_cuda_runtime-13.5.76-py3-none-win_amd64.whl",
+    "424d690b162ede9cfca058fb9f48a195d34cd67a424040a75fceb467b5caf9c8",
+    2799982
+  ],
+  "nvidia-cudnn-cu13": [
+    "72/1f/be49a32a69014d8fb1d11542928deb9bb23c187c8164a3b4d091d33986a4/nvidia_cudnn_cu13-9.29.0.40-py3-none-win_amd64.whl",
+    "62d58751d449331dd064c94935a8c89b39c8812b27c10b793e1c457f7a87b0c5",
+    408467699
+  ],
+  "nvidia-cufft": [
+    "29/cc/bcf51cdb1086e551c63af58ec0cd2d2bdf97c1e7319f7f751ef7cd028375/nvidia_cufft-12.5.0.65-py3-none-win_amd64.whl",
+    "4c14de5c90208d5d50c1e2edaa2be6777d9bc7938974a55add94606c0ce20ef7",
+    165610015
+  ],
+  "nvidia-curand": [
+    "49/96/71bef818c70455998976d4d45e1d270e1d231e65fa849c681564600ec2fd/nvidia_curand-10.4.5.76-py3-none-win_amd64.whl",
+    "8f74e097b9e3670f5caebf6fe244e89966bbbfb8c1b622da87f0be1b5e9adf1a",
+    77153122
+  ],
+  "nvidia-ml-py": [
+    "06/2d/ed933f51fb38d0a4e72e2fa148aafcb5a0158a96f115639f1693f4af782e/nvidia_ml_py-13.620.70-py3-none-any.whl",
+    "fc0f62c93a180e6b19ab3f95942aca08d6139ed4208968c95863af499605d201",
+    58480
+  ],
+  "nvidia-nvjitlink": [
+    "8c/e0/386cbba6ed9cf24475c44c4e85275c5e3c07fdc7a398c5dc6468cacadb39/nvidia_nvjitlink-13.5.79-py3-none-win_amd64.whl",
+    "999db16f69b485ca0ce1c81fbdd28a308137662d8f6585790ab75b49510c83b8",
+    42267627
+  ],
+  "omegaconf": [
+    "4f/bd/0d9f8247b0819385213d09564eda5c52d3673313c2414d51f72883ec24cd/omegaconf-2.4.0-py3-none-any.whl",
+    "f141a664c777582405e3cc6e0545ecc79429e79f844995b1a6e71c35946a025c",
+    254152
+  ],
+  "onnx": [
+    "1d/96/3115e499b0570ad101dfaf1bc0f70a0f1e906968cfa66eee6bc0a4e051a9/onnx-1.24.0-cp311-cp311-win_amd64.whl",
+    "0601720a2bc010885f2cf375478fd0f249fa1c8f27e4d8b826da26cc3e5f6d12",
+    3148312
+  ],
+  "onnxruntime": [
+    "07/ff/c797464da311c580ec477077a5c65d7841599a46c35392b5978c0a5ae9a4/onnxruntime-1.32.0-cp311-cp311-win_amd64.whl",
+    "d7e0c45cc5f456ad7805e6dd256a7662736cda9c2fd17becae194eb3c2f6df72",
+    16695880
+  ],
+  "onnxruntime-gpu": [
+    "0d/eb/a133a6be3066f7ab659a4d4aec6a4a362e53379de91e08bb7b6d697600b1/onnxruntime_gpu-1.32.0-cp311-cp311-win_amd64.whl",
+    "eb141a4b6f49f76af1d0a7bcbc3ef7d55b63a8bcdb6ed0816765e1c20449a5f5",
+    157763810
+  ],
+  "opencv-python": [
+    "b2/40/e8c3938d34f22e629a7c599482360b1cadebc22b3c5b25bbbdccded52624/opencv_python-5.1.0.95-cp37-abi3-win_amd64.whl",
+    "ab505983b1c1e21e89b5c43bf59cccc805b8aa7981f4385a17812efa63ceccb9",
+    47965460
+  ],
+  "opencv-python-headless": [
+    "26/d1/a52c8d8e1cecf86725930170dfba1c7c1f59674ac8f131e96583aa41433d/opencv_python_headless-5.1.0.95-cp37-abi3-win_amd64.whl",
+    "2fd11ce2e88feb28869ad5762a31546ce0062e7c55c130c425ccd3918a19e4fa",
+    47789463
+  ],
+  "opentelemetry-api": [
+    "df/7a/5fb1f2575720f2eede57a24fa0b30a44b12e38d3ca1ca1268a4df2b6475b/opentelemetry_api-1.46.2-py3-none-any.whl",
+    "fabde235081afc2c5a5203d5df75e15297720295c423a6258ac729b60d6ac15e",
+    66146
+  ],
+  "opentelemetry-exporter-otlp-proto-common": [
+    "94/8b/f73e710d7240e99d8b983a7dc911cbacd614b94aecd344f67f13c605c398/opentelemetry_exporter_otlp_proto_common-1.46.2-py3-none-any.whl",
+    "7015dd787cf1bd9ae1fe6f3b4069162f080ecb3e13b487357d1fad8e6e3d552d",
+    15929
+  ],
+  "opentelemetry-proto": [
+    "35/f2/07656f29a3b5a5b2377dc7bf2782c8b234313610473055897fac0b57571a/opentelemetry_proto-1.46.2-py3-none-any.whl",
+    "541730434c7e286b36add8f6cb9ec999e5ba9d005486e2542d5abe6cab540872",
+    72492
+  ],
+  "opentelemetry-sdk": [
+    "d6/c7/68a49e841ce753490b6ce27f3d7ff4d7826cbf720bc41207d5e6c6f097c9/opentelemetry_sdk-1.46.2-py3-none-any.whl",
+    "97eb8db96090b74ef5532ffff5fa3af44ab2ff1bdf5406dca74940b499860af6",
+    143543
+  ],
+  "opentelemetry-semantic-conventions": [
+    "2b/49/509e73f2c0836283e7b10257b5d1bc700e932b0ed6cf260db4586509bc1d/opentelemetry_semantic_conventions-0.67b2-py3-none-any.whl",
+    "aae493a3c8c5947a905bc4ed4983b2a38d149f312e5cf43098bb697abcb3d8c5",
+    223063
+  ],
+  "packaging": [
+    "ba/7b/5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/packaging-26.4-py3-none-any.whl",
+    "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2",
+    140049
+  ],
+  "pandas": [
+    "a6/57/c2f8f37a0ef8a32ac057a45a0fae3437725677acb7ac433d20bfb56c708d/pandas-3.1.2-cp311-cp311-win_amd64.whl",
+    "8d05bf79cd3527d60b2d43f64f3463ed959697e5eada0e26dcfb742d49058441",
+    10900220
+  ],
+  "pillow": [
+    "7d/f6/6e2d96413e4c9dbec12ea584d9e646d602877d4cce3ea669099f959deac6/pillow-13.0.0-cp311-cp311-win_amd64.whl",
+    "d7710eb676e9bb68965cb045be0d333b4c0d7f9dfbaa7fbf121385b1588683d3",
+    7278471
+  ],
+  "platformdirs": [
+    "f3/6a/0fa5bfa0587d7d9285b6d07bfbd1b27bd73cfd934119bd58998e77550c4d/platformdirs-4.16.0-py3-none-any.whl",
+    "b1e850499b77dd0c1d949a34c72f54efa964c59e66eb94bcc9ea05ceeb33dc18",
+    95660
+  ],
+  "propcache": [
+    "0a/8a/3db6a3543d8101263b4c52978b6276a04ead2caff2c5ab880d934f47bd89/propcache-0.5.4-cp311-cp311-win_amd64.whl",
+    "e904d4d01f36bd6e197590be1533c44e06058771e0746dd073a8ebb3ef880858",
+    46268
+  ],
+  "protobuf": [
+    "42/58/ad17a11e101083565f338e9d21aa31bff4a10a81cbfec25f3dc6153bee11/protobuf-7.37.1-cp310-abi3-win_amd64.whl",
+    "95e9203bdda228df098d4edee78602d00d31939189cddebd488e2c3990834cc8",
+    473735
+  ],
+  "psutil": [
+    "b4/90/e2159492b5426be0c1fef7acba807a03511f97c5f86b3caeda6ad92351a7/psutil-7.2.2-cp37-abi3-win_amd64.whl",
+    "eb7e81434c8d223ec4a219b5fc1c47d0417b12be7ea866e24fb5ad6e84b3d988",
+    137737
+  ],
+  "pyautogui": [
+    "65/ff/cdae0a8c2118a0de74b6cf4cbcdcaf8fd25857e6c3f205ce4b1794b27814/PyAutoGUI-0.9.54.tar.gz",
+    "dd1d29e8fd118941cb193f74df57e5c6ff8e9253b99c7b04f39cfc69f3ae04b2",
+    61236
+  ],
+  "pyclipper": [
+    "3a/76/4901de2919198bb2bd3d989f86d4a1dff363962425bb2d63e24e6c990042/pyclipper-1.4.0-cp311-cp311-win_amd64.whl",
+    "e9b973467d9c5fa9bc30bb6ac95f9f4d7c3d9fc25f6cf2d1cc972088e5955c01",
+    104362
+  ],
+  "pydantic": [
+    "8a/8c/824a686c4ba815ddb0722f9e66272088bccd4e1ae1d2f7015375e4a4fc7f/pydantic-2.14.4-py3-none-any.whl",
+    "653a2ad9f6d8858529c77c72717d0ea991d6c6837fe683246b2f4b2bbfc3fadc",
+    494865
+  ],
+  "pydantic-core": [
+    "ac/61/5948dca31a355a03bbc4284cfb6f93e9d8add875ebcb38c90b848c28b522/pydantic_core-2.50.5-cp311-cp311-win_amd64.whl",
+    "d4ebf349b1b60049e80df5d9ea6725b1b7e434a7d006474b0f664fa72a6b3c75",
+    2271411
+  ],
+  "pydirectinput-rgx": [
+    "fe/f5/70a63b00e3c93d5d25cbd2688e68b294b5cad31c82daf4fac7b86c6859ad/pydirectinput_rgx-2.1.3.1-py3-none-any.whl",
+    "903f479e6e0da3d1035436e974456b45055a3973a96d0288e9ce8b0f21846fdf",
+    36591
+  ],
+  "pygetwindow": [
+    "e1/70/c7a4f46dbf06048c6d57d9489b8e0f9c4c3d36b7479f03c5ca97eaa2541d/PyGetWindow-0.0.9.tar.gz",
+    "17894355e7d2b305cd832d717708384017c1698a90ce24f6f7fbf0242dd0a688",
+    9699
+  ],
+  "pymsgbox": [
+    "6f/3e/08c8cac81b2b2f7502746e6b9c8e5b0ec6432cd882c605560fc409aaf087/pymsgbox-2.0.1-py3-none-any.whl",
+    "5de8ec19bca2ca7e6c09d39c817c83f17c75cee80275235f43a9931db699f73b",
+    9994
+  ],
+  "pyparsing": [
+    "ec/8b/ce4d6756098c77d74e9a6d7c9c3f705d72c66f9e05f4af7a0305c6a2dbb3/pyparsing-3.3.4-py3-none-any.whl",
+    "908d480b884e4c8418067f47abf4c4a90ac920b2b4e9436d6ca18080337b2dac",
+    124815
+  ],
+  "pyperclip": [
+    "df/80/fc9d01d5ed37ba4c42ca2b55b4339ae6e200b456be3a1aaddf4a9fa99b8c/pyperclip-1.11.0-py3-none-any.whl",
+    "299403e9ff44581cb9ba2ffeed69c7aa96a008622ad0c46cb575ca75b5b84273",
+    11063
+  ],
+  "pyrect": [
+    "cb/04/2ba023d5f771b645f7be0c281cdacdcd939fe13d1deb331fc5ed1a6b3a98/PyRect-0.2.0.tar.gz",
+    "f65155f6df9b929b67caffbd57c0947c5ae5449d3b580d178074bffb47a09b78",
+    17219
+  ],
+  "pyscreeze": [
+    "ee/f0/cb456ac4f1a73723d5b866933b7986f02bacea27516629c00f8e7da94c2d/pyscreeze-1.0.1.tar.gz",
+    "cf1662710f1b46aa5ff229ee23f367da9e20af4a78e6e365bee973cad0ead4be",
+    27826
+  ],
+  "python-dateutil": [
+    "2f/a9/52b89563d154433d79b51ed1eb4842bf7334cb2696891a7fe135618853d7/python_dateutil-4.0.0-py3-none-any.whl",
+    "a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c",
+    92853
+  ],
+  "pytorch-lightning": [
+    "4f/cf/ba8e4cc1b982ff6dc6f9fdef0e4074605438b82640f6270888a10e7e42c3/pytorch_lightning-2.6.6-py3-none-any.whl",
+    "71f95c7b22f25c4f91cc659e1734bcdc6c69c8b66543f2ed2d78dbe29ce2f167",
+    853045
+  ],
+  "pytweening": [
+    "79/0c/c16bc93ac2755bac0066a8ecbd2a2931a1735a6fffd99a2b9681c7e83e90/pytweening-1.2.0.tar.gz",
+    "243318b7736698066c5f362ec5c2b6434ecf4297c3c8e7caa8abfe6af4cac71b",
+    171241
+  ],
+  "pyyaml": [
+    "c3/bc/97ed99d96263ae2e458d0ffbdfd5a6d172b754d51aa2b3b7c0103a3b6bf1/pyyaml-6.0.5-cp311-cp311-win_amd64.whl",
+    "7a96540ef91a14000deb0c261d0cd4e4c8c68615bcee32fbfbcdf3a61cee7b89",
+    162309
+  ],
+  "rapidocr": [
+    "95/6b/9867b4316ef83931a631470c9a79145a4f1206866085363b012b7bf58c75/rapidocr-3.10.1-py3-none-any.whl",
+    "2ee479ab844a802aaffb22b8dd3ae05b5a5f73094578cfdd533c16bf8431a31d",
+    27292350
+  ],
+  "requests": [
+    "a0/f4/c67b0b3f1b9245e8d266f0f112c500d50e5b4e83cb6f3b71b6528104182a/requests-2.34.2-py3-none-any.whl",
+    "2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0",
+    73075
+  ],
+  "scipy": [
+    "95/da/0d1df507cf574b3f224ccc3d45244c9a1d732c81dcb26b1e8a766ae271a8/scipy-1.17.1-cp311-cp311-win_amd64.whl",
+    "d30e57c72013c2a4fe441c2fcb8e77b14e152ad48b5464858e07e2ad9fbfceff",
+    36607512
+  ],
+  "seaborn": [
+    "83/11/00d3c3dfc25ad54e731d91449895a79e4bf2384dc3ac01809010ba88f6d5/seaborn-0.13.2-py3-none-any.whl",
+    "636f8336facf092165e27924f223d3c62ca560b1f2bb5dff7ab7fad265361987",
+    294914
+  ],
+  "setuptools": [
+    "ef/55/6dc6d6bb953bdfc52519a0059592c52b6e3b8ad51cf8256dffceb55b0610/setuptools-84.2.1-py3-none-any.whl",
+    "ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2",
+    876263
+  ],
+  "shapely": [
+    "1f/bc/1b4246004806869c1d420c0a53e97244c9b538a7175e10f5e30012bbeab7/shapely-2.2.0-cp311-cp311-win_amd64.whl",
+    "806d399418b23eee7241736d572ad1e0b784782f9241d7c8e2cfceb00787831d",
+    1795293
+  ],
+  "six": [
+    "b7/ce/149a00dd41f10bc29e5921b496af8b574d8413afcd5e30dfa0ed46c2cc5e/six-1.17.0-py2.py3-none-any.whl",
+    "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
+    11050
+  ],
+  "sniffio": [
+    "e9/44/75a9c9421471a6c4805dbf2356f7c181a29c1879239abab1ea2cc8f38b40/sniffio-1.3.1-py3-none-any.whl",
+    "2f6da418d1f1e0fddd844478f41680e794e6051915791a034ff65e5f100525a2",
+    10235
+  ],
+  "sympy": [
+    "a2/09/77d55d46fd61b4a135c444fc97158ef34a095e5681d0a6c10b75bf356191/sympy-1.14.0-py3-none-any.whl",
+    "e091cc3e99d2141a0ba2847328f5479b05d94a6635cb96148ccb3f34671bd8f5",
+    6299353
+  ],
+  "torch": [
+    "34/ab/52210bc01490842dbb81684b24126391f5971cee61882c1c0bb2b5e6a12d/torch-2.16.0-cp311-cp311-win_amd64.whl",
+    "9ff97d0b776cb7eda3a5a070911598ba10733bc7826ed546886be39701a61bd6",
+    132135620
+  ],
+  "torchmetrics": [
+    "c3/a2/c7f6ebf546f8f644edf0f999aa98ece106986a77a7b922316bf6414ff825/torchmetrics-1.9.0-py3-none-any.whl",
+    "bfdcbff3dd1d96b3374bb2496eb39f23c4b28b8a845b6a18c313688e0d2d9ca1",
+    983384
+  ],
+  "torchvision": [
+    "cf/9a/a728c3af061bff5e0c8a8389b6dfe99646f8290a2f6a5f8fb624a0c15b92/torchvision-0.29.2-py3-none-win_amd64.whl",
+    "5812c312d4401c3587a045fa4c6228d982ebc4faa9b472275d11afe5852e24f9",
+    1379121
+  ],
+  "tqdm": [
+    "62/3b/1be88874b4a3ba59026e1eb28bf3a1e9b56641162e86cbfd38baeb3282d9/tqdm-4.70.2-py3-none-any.whl",
+    "5420da0446299e28e4ffacbf567e78f76c304202c830ce2d8333284137ec592e",
+    80326
+  ],
+  "truststore": [
+    "51/e9/3a7820be2bb0fe53b6bc9c3be26d3d1158004e4c3ab953aa6840b955b1e9/truststore-0.10.5-py3-none-any.whl",
+    "9aaaedaefaf06d8b206278cf8b5012bc897f485a874503501e12d776df78951c",
+    19017
+  ],
+  "typing-extensions": [
+    "49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl",
+    "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+    45571
+  ],
+  "typing-inspection": [
+    "de/0c/ea2544850a7c135e15033a5c7a8e7211136184b7ae63e2239d557c2b3019/typing_inspection-0.4.5-py3-none-any.whl",
+    "bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39",
+    14874
+  ],
+  "tzdata": [
+    "0a/66/9a06c2227fedfd4919f0eaaa8b94377d9730882a7e4f95823c9a331ab5e1/tzdata-2026.6-py2.py3-none-any.whl",
+    "0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec",
+    348210
+  ],
+  "ultralytics": [
+    "b0/06/5e1f3a4a72b9a8c2fc3f97dd6acd7f4b2ebf5e6eab09a499235c3d38628d/ultralytics-8.4.250-py3-none-any.whl",
+    "ad49b91d0cc861a654556a3357ccf2ccbf108b1a49046f00ced7edc39065b6f2",
+    1522082
+  ],
+  "ultralytics-platform": [
+    "c3/6f/bc695eaec4fd08e0be283c17edb065ad8c109b3f8ffdff9f2e4a3e0e6a2c/ultralytics_platform-0.2.13-py3-none-any.whl",
+    "162dab32f382b4ca0a813c15a333e6d0e4946c4b6017575af3ee4acc4e797529",
+    109143
+  ],
+  "ultralytics-thop": [
+    "77/0d/1818698786bae513949efa1730c834a96051faf686aab8ee72e1cc2a98ef/ultralytics_thop-2.2.6-py3-none-any.whl",
+    "9e7c803a2b6bdc764b4ff9568afc7c0f88344e79dfa81dcfbb72e9c8ef77f10b",
+    32335
+  ],
+  "unidecode": [
+    "8f/b7/559f59d57d18b44c6d1250d2eeaa676e028b9c527431f5d0736478a73ba1/Unidecode-1.4.0-py3-none-any.whl",
+    "c3c7606c27503ad8d501270406e345ddb480a7b5f38827eafe4fa82a137f0021",
+    235837
+  ],
+  "urllib3": [
+    "2a/6c/4df62db7d535c9b55abf7dfc92f86f15234eb82f7f45ce9ffc2be9f70743/urllib3-2.8.1-py3-none-any.whl",
+    "12e17a1ecf5a4b92c85b50e43c624b039033bf0ffadb98f77cd8e53fa57b0435",
+    137362
+  ],
+  "wandb": [
+    "e6/1a/24552e7f453e43d0d2539092331786ffe8400a1a0545832b54c06dfadf97/wandb-0.32.0-py3-none-win_amd64.whl",
+    "adfbff2b5d6c85ffb09b30451641087552b69bbd8f43ab632e70c3af0611f62b",
+    20734890
+  ],
+  "wheel": [
+    "2e/29/69cfbb602cd91690c55d38ba9fe53e6a7e76a6fa647bf38f19c138d25449/wheel-0.48.0-py3-none-any.whl",
+    "3217dcc807155e45db462d7ef2431f5ddda0d7273b700d05a67b271ceb1287ab",
+    33320
+  ],
+  "xxhash": [
+    "5d/5f/299d6c8733add97f1b3e25f102dc473cd25b7ca147e6a828ec560c9740f2/xxhash-4.1.0-cp311-cp311-win_amd64.whl",
+    "306a5538aa1152a3c411ebcce31a824721159495f391290ddcfa5b3f07c051a5",
+    48163
+  ],
+  "yarl": [
+    "aa/9d/8cdceec66a9b940700cb45931741403f045b162afd79bcb93c41cadd0972/yarl-1.25.1-cp311-cp311-win_amd64.whl",
+    "d7306dee25b8a0e737363f347362b875094b4dc4e367311470656ae420fdbf8e",
+    102894
+  ]
+}

@@ -1,0 +1,6 @@
+# Local upgrade inputs are not application defaults. Fresh installs use code defaults.
+/pet_data.json export-ignore
+/pet_progress.json export-ignore
+/settings.json export-ignore
+/config.yaml export-ignore
+/ocr_debug export-ignore
