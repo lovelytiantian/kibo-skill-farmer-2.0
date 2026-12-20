@@ -1,7 +1,7 @@
 @echo off
 cd /d "%~dp0"
-if exist "安装运行环境.exe" (
-    start "" "安装运行环境.exe"
+if exist "第一次运行前请双击安装运行环境.exe" (
+    start "" "第一次运行前请双击安装运行环境.exe"
     exit /b
 )
 rem Source checkout: only Python 3.11 + Tk are needed to launch the installer.
@@ -12,6 +12,6 @@ if exist ".venv\Scripts\python.exe" (
     py -3.11 app.py
 )
 if errorlevel 1 (
-    echo Use 安装运行环境.exe without Python, or install Python 3.11 with Tk.
+    echo Use 第一次运行前请双击安装运行环境.exe without Python, or install Python 3.11 with Tk.
     pause
 )

@@ -12,7 +12,7 @@ import user_data
 from migration import initialize_user_data
 
 
-INSTALLER_NAME = '安装运行环境.exe'
+INSTALLER_NAME = '第一次运行前请双击安装运行环境.exe'
 
 
 def saved_runtime():
