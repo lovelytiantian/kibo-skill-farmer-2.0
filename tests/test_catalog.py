@@ -209,6 +209,33 @@ class CatalogUiTests(unittest.TestCase):
         self.addCleanup(root.destroy)
         self.manager = task_manager.TaskManager(root)
 
+    def test_manual_edit_saves_one_of_the_three_statuses(self):
+        pet_store.commit_scan(self.path, {'title': 'Test', 'client_width': 1920, 'client_height': 1080}, [
+            {'name': '小芽狐', 'id': 'a', 'page': 1, 'row': 1, 'column': 1,
+             'viewport': 'top', 'scan_order': 0},
+        ])
+        self.manager.has_warehouse = True
+        self.manager.refresh_tasks()
+        row = next(iid for iid, name in self.manager._slot_names.items() if name == '小芽狐')
+        self.manager.tree.selection_set(row)
+        self.manager.on_task_selected()
+        self.assertEqual(self.manager.editor_status_var.get(), '已拥有')
+        self.manager.editor_status_var.set('未解锁图鉴')
+        self.manager.on_editor_status_changed()
+        self.manager.create_task()
+        stored = {task['name']: task for task in pet_store.read_json(self.path)['tasks']}
+        self.assertEqual(stored['小芽狐']['status'], '未解锁图鉴')
+        self.assertEqual(stored['小芽狐']['progress'], 0)
+        self.assertNotIn('page', stored['小芽狐'])
+        self.manager.tree.selection_set(row)
+        self.manager.on_task_selected()
+        self.manager.editor_status_var.set('未拥有')
+        self.manager.on_editor_status_changed()
+        self.manager.create_task()
+        stored = {task['name']: task for task in pet_store.read_json(self.path)['tasks']}
+        self.assertEqual(stored['小芽狐']['status'], '未拥有')
+        self.assertNotIn('page', stored['小芽狐'])
+
     def test_search_matches_catalog_number(self):
         self.manager.search_var.set('011A')
         self.manager.refresh_tasks()

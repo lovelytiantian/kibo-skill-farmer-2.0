@@ -230,6 +230,7 @@ class TaskManager:
         self.house_var = tk.StringVar(value='')
         self.row_var = tk.StringVar(value='')
         self.column_var = tk.StringVar(value='')
+        self.editor_status_var = tk.StringVar(value='')
         self.search_var = tk.StringVar()
         self.sort_var = tk.StringVar(value='图鉴顺序')
         self.descending_var = tk.BooleanVar(value=False)
@@ -311,9 +312,15 @@ class TaskManager:
         self.count_suffix_label.grid(row=1, column=1, sticky='w', padx=(76, 0), pady=4)
         self.multi_edit_hint = ttk.Label(create_frame, text='')
         self.multi_edit_hint.grid(row=1, column=1, sticky='w', padx=(104, 0), pady=4)
-        ttk.Label(create_frame, text='位置').grid(row=2, column=0, sticky='w', padx=(0, 8), pady=4)
+        ttk.Label(create_frame, text='状态').grid(row=2, column=0, sticky='w', padx=(0, 8), pady=4)
+        self.status_combo = ttk.Combobox(
+            create_frame, textvariable=self.editor_status_var, state='disabled',
+            values=pet_store.STATUSES, width=12)
+        self.status_combo.grid(row=2, column=1, sticky='w', pady=4)
+        self.status_combo.bind('<<ComboboxSelected>>', lambda _event: self.on_editor_status_changed())
+        ttk.Label(create_frame, text='位置').grid(row=3, column=0, sticky='w', padx=(0, 8), pady=4)
         self.position_controls = ttk.Frame(create_frame)
-        self.position_controls.grid(row=2, column=1, sticky='w', pady=4)
+        self.position_controls.grid(row=3, column=1, sticky='w', pady=4)
         self.house_combo = ttk.Combobox(self.position_controls, textvariable=self.house_var,
                                         values=('无', *range(1, self.settings['max_pages'] + 1)), width=4)
         self.house_combo.pack(side='left')
@@ -328,7 +335,7 @@ class TaskManager:
         ttk.Label(self.position_controls, text='列').pack(side='left')
         self.new_task_button = ttk.Button(
             create_frame, text='保存', command=self.create_task, state='disabled', width=9)
-        self.new_task_button.grid(row=0, column=2, rowspan=3, padx=(12, 0), sticky='ns')
+        self.new_task_button.grid(row=0, column=2, rowspan=4, padx=(12, 0), sticky='ns')
         name_entry.bind('<Return>', lambda _event: self.create_task())
         count_entry.bind('<Return>', lambda _event: self.create_task())
         self.name_var.trace_add('write', self.on_editor_changed)
@@ -1771,11 +1778,20 @@ class TaskManager:
         if self.process is not None or not self.loaded_ok or name not in TASK_IDS:
             return
         old_location = self.editing_location
+        status = self.editor_status_var.get().strip()
+        if status not in pet_store.STATUSES:
+            messagebox.showwarning('状态无效', '请从三种状态中选择一个。', parent=self.root)
+            return
         try:
-            location = self._read_editor_location()
+            location = self._read_editor_location() if status == pet_store.STATUS_OWNED else None
         except ValueError as error:
             messagebox.showwarning('位置无效', str(error), parent=self.root)
             return
+        if status == pet_store.STATUS_OWNED and location is None:
+            messagebox.showwarning('位置无效', '状态为已拥有时，请填写完整的栏、行、列。', parent=self.root)
+            return
+        if status == pet_store.STATUS_LOCKED:
+            count = 0
         old_progress = self.progress.copy()
         try:
             data = pet_store.load_pet_data(PROGRESS_PATH)
@@ -1805,6 +1821,9 @@ class TaskManager:
                     target['name'] = name
                 for order, record in enumerate(records):
                     record['scan_order'] = order
+            unlocked = dict(data.get('catalog_unlocked') or {})
+            unlocked[name] = status != pet_store.STATUS_LOCKED
+            data['catalog_unlocked'] = unlocked
             self.progress[name] = count
             if not self.save_tasks(data=data):
                 self.progress = old_progress
@@ -1815,7 +1834,7 @@ class TaskManager:
         self.clear_task_editor()
         self.refresh_tasks()
         saved_location = _location_text(location) or '空'
-        self.status_var.set(f'已保存任务，位置为{saved_location}。')
+        self.status_var.set(f'已保存任务，状态为{status}，位置为{saved_location}。')
 
     def apply_task_edit(self):
         self.create_task()
@@ -1826,6 +1845,7 @@ class TaskManager:
         self.editing_names = []
         self.editing_location = None
         self._set_editor_values('', '0')
+        self.editor_status_var.set('')
         self._clear_position_vars()
         self.tree.selection_remove(self.tree.selection())
         self._update_new_task_button()
@@ -1852,14 +1872,28 @@ class TaskManager:
             return
         self._update_new_task_button()
 
+    def on_editor_status_changed(self):
+        status = self.editor_status_var.get()
+        if status == pet_store.STATUS_LOCKED:
+            self.count_var.set('0')
+        if status != pet_store.STATUS_OWNED:
+            self._clear_position_vars()
+        elif self.editing_location is not None:
+            self._set_position_vars(self.editing_location)
+        self._update_new_task_button()
+
     def _update_new_task_button(self):
         bulk_edit = len(getattr(self, 'editing_names', [])) > 1
         editing = self.editing_slot or bulk_edit
         enabled = self.loaded_ok and editing and self.process is None
         self.new_task_button.configure(state='normal' if enabled else 'disabled')
         self.name_entry.configure(state='readonly')
-        self.count_entry.configure(state='normal' if enabled else 'disabled')
-        self._set_position_state('normal' if enabled and not bulk_edit and self.has_warehouse else 'disabled')
+        locked = (not bulk_edit) and self.editor_status_var.get() == pet_store.STATUS_LOCKED
+        self.count_entry.configure(state='normal' if enabled and not locked else 'disabled')
+        self.status_combo.configure(state='readonly' if enabled and not bulk_edit else 'disabled')
+        owned = self.editor_status_var.get() == pet_store.STATUS_OWNED
+        self._set_position_state(
+            'normal' if enabled and not bulk_edit and self.has_warehouse and owned else 'disabled')
         if bulk_edit:
             self.multi_edit_hint.configure(text='正在编辑多个任务进度')
         else:
@@ -1964,6 +1998,7 @@ class TaskManager:
             self.editing_slot = False
             self.create_frame.configure(text='图鉴数据手动编辑')
             self._set_editor_values('*', '*')
+            self.editor_status_var.set('')
             self.name_entry.configure(state='disabled')
             self._set_position_state('disabled')
             self.count_entry.configure(state='normal')
@@ -1976,19 +2011,25 @@ class TaskManager:
             name = getattr(self, '_slot_names', {}).get(iid, '')
             indexed_record = self._slot_records.get(iid)
             location = _record_location(indexed_record) if indexed_record else None
+            try:
+                catalog_unlocked = pet_store.load_pet_data(PROGRESS_PATH).get('catalog_unlocked') or {}
+            except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
+                catalog_unlocked = {}
+            status = _task_status(name, location, catalog_unlocked)
             self.editing_name = name or None
-            self.editing_location = location
+            self.editing_location = location if status == pet_store.STATUS_OWNED else None
             self.editing_slot = True
             self.create_frame.configure(text='图鉴数据手动编辑')
             self._set_editor_values(name, str(self.progress.get(name, 0)))
+            self.editor_status_var.set(status)
             self.name_entry.configure(state='normal')
             self.count_entry.configure(state='normal')
             self.count_suffix_label.configure(state='normal')
             self.multi_edit_hint.configure(text='')
-            if location is None:
+            if self.editing_location is None:
                 self._clear_position_vars()
             else:
-                self._set_position_vars(location)
+                self._set_position_vars(self.editing_location)
             self._set_position_state('normal')
             self.new_task_button.configure(text='保存')
             self._update_new_task_button()
@@ -1999,6 +2040,7 @@ class TaskManager:
             self.create_frame.configure(text='图鉴数据手动编辑')
             self._set_position_state('normal')
             self._set_editor_values('', '0')
+            self.editor_status_var.set('')
             self.name_entry.configure(state='normal')
             self.count_entry.configure(state='normal')
             self.count_suffix_label.configure(state='normal')
