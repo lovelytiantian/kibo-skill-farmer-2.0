@@ -1,0 +1,117 @@
+{
+  "window": {
+    "title": "AzurPromilia",
+    "client_width": 1920,
+    "client_height": 1080
+  },
+  "coordinate_space": "window_client_pixels",
+  "regions": {
+    "pet_page_left_arrow": {
+      "left": 321,
+      "top": 210,
+      "width": 22,
+      "height": 19
+    },
+    "pet_page_arrow": {
+      "left": 546,
+      "top": 206,
+      "width": 19,
+      "height": 24
+    },
+    "pet_page_number": {
+      "left": 459,
+      "top": 204,
+      "width": 28,
+      "height": 26
+    },
+    "slot_1": {
+      "left": 1257,
+      "top": 526,
+      "width": 49,
+      "height": 49
+    },
+    "slot_2": {
+      "left": 1428,
+      "top": 520,
+      "width": 64,
+      "height": 66
+    },
+    "slot_3": {
+      "left": 1613,
+      "top": 518,
+      "width": 62,
+      "height": 64
+    },
+    "start_challenge": {
+      "left": 1319,
+      "top": 878,
+      "width": 396,
+      "height": 53
+    },
+    "challenge_dismiss": {
+      "left": 882,
+      "top": 1021,
+      "width": 152,
+      "height": 33
+    },
+    "challenge_retry": {
+      "left": 901,
+      "top": 711,
+      "width": 214,
+      "height": 45
+    },
+    "challenge_edit_team": {
+      "left": 584,
+      "top": 697,
+      "width": 264,
+      "height": 71
+    },
+    "challenge_confirm_team": {
+      "left": 1091,
+      "top": 628,
+      "width": 310,
+      "height": 70
+    },
+    "pet_row_1": {
+      "left": 87,
+      "top": 344,
+      "width": 700,
+      "height": 19
+    },
+    "pet_row_2": {
+      "left": 91,
+      "top": 491,
+      "width": 705,
+      "height": 18
+    },
+    "pet_row_3": {
+      "left": 85,
+      "top": 635,
+      "width": 711,
+      "height": 18
+    },
+    "pet_row_4": {
+      "left": 83,
+      "top": 782,
+      "width": 711,
+      "height": 18
+    },
+    "pet_row_5": {
+      "left": 83,
+      "top": 689,
+      "width": 714,
+      "height": 16
+    },
+    "pet_row_6": {
+      "left": 82,
+      "top": 833,
+      "width": 712,
+      "height": 19
+    }
+  },
+  "ocr": {},
+  "reference_size": {
+    "width": 1920,
+    "height": 1080
+  }
+}
