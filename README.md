@@ -4,7 +4,7 @@
 
 ## <span style="color:#d00000;font-size:26px">1. 先把程序打开</span>：<span style="color:#111111;font-size:16px">安装、检查和第一次启动</span>
 
-<p><span style="color:#d00000;font-size:20px">Windows 电脑直接双击 KiboAssistant.exe</span>：<span style="color:#111111;font-size:14px">不用先装 Python 或 OCR。源码版需要带 Tk 的 Python 3.11，双击 setup.bat 或 run.bat 会打开同一个启动器。如果双击没反应，先看是不是被杀毒软件拦住了。</span></p>
+<p><span style="color:#d00000;font-size:20px">第一次先双击「安装运行环境.exe」，以后直接双击「奇波助手.exe」</span>：<span style="color:#111111;font-size:14px">不用每次都走 run.bat。安装包负责下载私有 Python 和识别模型，主程序负责打开脚本界面。两个 exe 启动时都会弹出管理员权限确认，这是为了能点击游戏窗口。源码版需要带 Tk 的 Python 3.11：setup.bat 打开安装界面，run.bat 打开主界面。如果双击没反应，先看是不是被杀毒软件拦住了，或者管理员确认被取消了。</span></p>
 
 <p><span style="color:#d00000;font-size:20px">第一次用，选一个空文件夹，再点安装运行环境</span>：<span style="color:#111111;font-size:14px">默认装到 %LOCALAPPDATA%\KiboSkillFarmer\runtime。默认用 CPU，至少留 3 GiB 空间，装完大约 1.4 GiB。安装器会下载 Python 3.11.18、windows-lock.json 里锁定的依赖，以及 PP-OCRv5 模型，三类文件都校验 SHA-256。下载源可以在 PyPI 和清华镜像之间切换，但 Python 和模型来源不会跟着变。安装不会改系统 Python。</span></p>
 
@@ -12,13 +12,14 @@
 
 <p><span style="color:#d00000;font-size:20px">安装可以暂停、继续或取消</span>：<span style="color:#111111;font-size:14px">进度条按已下载大小走。失败或取消时，已经下好的文件会留着，方便重试。安装成功后会删掉旧运行环境和下载缓存。如果提示旧文件删不掉，多半是文件还被占用。</span></p>
 
-<p><span style="color:#d00000;font-size:20px">装完先点检查安装结果，通过后再点打开奇波助手</span>：<span style="color:#111111;font-size:14px">检查会识别 src/开始挑战.png 里的「开始挑战」，不截游戏、也不点游戏。以后再启动会自动检查已保存的环境。如果用了自定义模型，权重和词表必须已经在本地，否则识别会失败。</span></p>
+<p><span style="color:#d00000;font-size:20px">装完先点检查安装结果，通过后就可以关掉安装窗口</span>：<span style="color:#111111;font-size:14px">检查会识别 src/开始挑战.png 里的「开始挑战」，不截游戏、也不点游戏。以后日常使用直接打开「奇波助手.exe」。如果还没装好就打开主程序，会提示先运行安装包。如果用了自定义模型，权重和词表必须已经在本地，否则识别会失败。</span></p>
 
-<p><span style="color:#d00000;font-size:20px">从源码自己打包时，按下面四步做</span>：<span style="color:#111111;font-size:14px">输出在 dist\KiboAssistant.exe。打包脚本只带启动需要的脚本、src 图片和默认标定，不会把整个工作目录塞进去。</span></p>
+<p><span style="color:#d00000;font-size:20px">从源码自己打包时，按下面步骤做</span>：<span style="color:#111111;font-size:14px">输出在 dist\安装运行环境.exe 和 dist\奇波助手.exe。打包脚本只带启动需要的脚本、src 图片和默认标定，不会把整个工作目录塞进去。两个 exe 都带管理员权限清单。</span></p>
 
 ```powershell
 py -3.11 -m venv .build-env
 .\.build-env\Scripts\python -m pip install pyinstaller==6.16.0
+.\.build-env\Scripts\python -m PyInstaller --noconfirm KiboInstall.spec
 .\.build-env\Scripts\python -m PyInstaller --noconfirm KiboAssistant.spec
 ```
 

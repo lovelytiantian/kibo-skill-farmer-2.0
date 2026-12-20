@@ -183,7 +183,7 @@ def build_cursor_move_error(
     if not is_admin_process or win32_error == 5:
         return (
             f'[权限不足/输入被拦截] 要求屏幕坐标 {requested}，实际 {actual}。'
-            '解决方案：请右键 run.bat 选择「以管理员身份运行」，并在操作期间不要移动鼠标。'
+            '解决方案：请允许程序使用管理员权限，并在操作期间不要移动鼠标。'
         )
     detail = f'（Win32 错误码 {win32_error}）' if win32_error else ''
     return (

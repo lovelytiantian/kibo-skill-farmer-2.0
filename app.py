@@ -11,6 +11,7 @@ from tkinter import filedialog, messagebox, ttk
 from tkinter.scrolledtext import ScrolledText
 
 import bootstrap
+import elevate
 import user_data
 from migration import initialize_user_data
 
@@ -19,7 +20,7 @@ HINTS = {
     'browse': '选择运行环境的保存位置。建议选一个空文件夹，方便以后查找或删除。',
     'install': '下载并安装本程序需要的运行文件。安装成功后会删除旧的运行环境和下载缓存。失败或取消时，已下载的文件会保留以便重试。',
     'check': '查看当前文件夹里是否已经安装完成，并用一张样例图片测试文字识别。不会操作游戏。',
-    'open': '打开奇波助手主窗口。需要先完成安装并通过检查。',
+    'open': '打开奇波助手主窗口。需要先完成安装并通过检查。日常使用也可以直接双击「奇波助手.exe」。',
     'pause': '暂停当前下载或检查。已经下载好的文件会保留，之后可以继续。',
     'resume': '从暂停的地方继续。',
     'cancel': '停止当前操作。未完成的安装会被清理，已经下载好的文件会保留。',
@@ -305,6 +306,8 @@ class Launcher:
 def main():
     if platform.system() == 'Windows':
         ctypes.windll.user32.SetProcessDPIAware()
+    if not elevate.ensure_admin():
+        return
     root = tk.Tk()
     try:
         initialize_user_data()

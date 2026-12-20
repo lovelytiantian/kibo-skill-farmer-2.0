@@ -1348,7 +1348,7 @@ class TaskManager:
         if any(k in detail for k in ('权限不足', '鼠标未移动', '输入被拦截')) or 'failsafe' in lower:
             return (
                 f'{prefix}（退出码 {exit_code}）[权限不足/输入被拦截] {detail} '
-                f'建议：右键 run.bat 选择「以管理员身份运行」，操作期间松开鼠标。（日志：{log_hint}）'
+                f'建议：请允许程序使用管理员权限，操作期间松开鼠标。（日志：{log_hint}）'
             )
         if any(k in detail for k in ('找不到', '激活失败', '前台', '独占全屏')):
             return (

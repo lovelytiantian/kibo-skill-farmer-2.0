@@ -24,6 +24,9 @@ class BootstrapTests(unittest.TestCase):
         code = ('import app, sys; assert not {"task_manager", "ocr_config", "cnocr", '
                 '"select_pets", "yaml", "PIL", "torch"} & sys.modules.keys()')
         subprocess.run([sys.executable, '-S', '-c', code], cwd=bootstrap.RESOURCE_DIR, check=True)
+        launch_code = ('import launch, sys; assert not {"task_manager", "ocr_config", "cnocr", '
+                       '"select_pets", "yaml", "PIL", "torch"} & sys.modules.keys()')
+        subprocess.run([sys.executable, '-S', '-c', launch_code], cwd=bootstrap.RESOURCE_DIR, check=True)
 
     def test_private_process_does_not_inherit_frozen_tk_or_python(self):
         with patch.dict(os.environ, {'PYTHONHOME': 'old', 'TCL_LIBRARY': 'old', 'TK_LIBRARY': 'old'}), \
