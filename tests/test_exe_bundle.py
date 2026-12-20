@@ -10,9 +10,11 @@ class ExeBundleTests(unittest.TestCase):
         uninstaller = exe_bundle.uninstall_datas()
 
         self.assertIn('src/calibration_preview.png', assistant)
+        self.assertIn('src/没有装备奇波.png', assistant)
         self.assertIn('src/mascot.png', assistant)
         self.assertIn('ocr_debug/regions.json', assistant)
         self.assertIn('src/开始挑战.png', installer)
+        self.assertNotIn('src/没有装备奇波.png', installer)
         self.assertNotIn('src/calibration_preview.png', installer)
         self.assertNotIn('src/mascot.png', installer)
         self.assertNotIn('ocr_debug/regions.json', installer)

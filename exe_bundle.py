@@ -8,7 +8,7 @@ SCRIPTS = [
     'windows-lock.json',
 ]
 TEMPLATES = [
-    '开始挑战.png', '确认.png', '重新挑战本间.png', 'calibration_preview.png',
+    '开始挑战.png', '确认.png', '重新挑战本间.png', '没有装备奇波.png', 'calibration_preview.png',
     'catalog_overview_preview.png', 'catalog_detail_preview.png',
     'catalog_task_incomplete.png', 'catalog_task_complete.png', 'mascot.png',
 ]

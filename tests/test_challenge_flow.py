@@ -29,6 +29,7 @@ class ChallengeFlowTests(unittest.TestCase):
         self.enterContext(patch('select_pets.calibration.capture_visible_client',
                                 return_value=Image.new('RGB', game.size)))
         self.enterContext(patch('pet_initializer.read_page_number', return_value=current))
+        game.slot_is_empty = Mock(return_value=False)
 
     def test_scroll_pet_list_spreads_total_minus_ten_over_duration(self):
         scroll = Mock()
@@ -69,6 +70,7 @@ class ChallengeFlowTests(unittest.TestCase):
             call.slot_portrait('slot_1'),
             call.click((550, 350)),
             call.wait_for_slot_change('slot_1', game.slot_portrait.return_value),
+            call.slot_is_empty('slot_1'),
             call.click_challenge_button('start_challenge', '开始挑战'),
         ])
         self.assertLess(
@@ -88,7 +90,59 @@ class ChallengeFlowTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, '1 号槽选择「甲甲甲」失败'):
             select_initialized_team(game, self.records, {}, ['甲甲甲', '乙乙乙'], 0.25, 0)
         self.assertEqual(game.click.call_args_list, [call('slot_1'), call((50, 50))])
+        game.slot_is_empty.assert_not_called()
         game.click_challenge_button.assert_not_called()
+
+    @patch('select_pets.time.sleep')
+    def test_retries_pet_click_when_slot_stays_empty(self, sleep):
+        game = Mock()
+        game.center.side_effect = lambda region: region
+        self.mock_page(game)
+        game.slot_is_empty.side_effect = [True, False]
+        records = [{'name': '甲甲甲', 'page': 1, 'row': 1, 'column': 1, 'viewport': 'top'}]
+
+        with patch('builtins.print'):
+            select_initialized_team(game, records, {'甲甲甲': 0}, ['甲甲甲'], 0.25, 0)
+
+        self.assertEqual(game.click.call_args_list, [
+            call('slot_1'), call((50, 50)), call((50, 50)),
+        ])
+        self.assertEqual(game.slot_is_empty.call_args_list, [call('slot_1'), call('slot_1')])
+        game.click_challenge_button.assert_called_once_with('start_challenge', '开始挑战')
+
+    def test_empty_slot_after_retry_does_not_start_challenge(self):
+        game = Mock()
+        game.center.side_effect = lambda region: region
+        self.mock_page(game)
+        game.slot_is_empty.return_value = True
+        records = [{'name': '甲甲甲', 'page': 1, 'row': 1, 'column': 1, 'viewport': 'top'}]
+
+        with patch('builtins.print'), self.assertRaisesRegex(RuntimeError, '1 号槽选择「甲甲甲」失败'):
+            select_initialized_team(game, records, {}, ['甲甲甲'], 0.25, 0)
+
+        self.assertEqual(game.click.call_args_list, [
+            call('slot_1'), call((50, 50)), call((50, 50)),
+        ])
+        game.click_challenge_button.assert_not_called()
+
+    @patch('select_pets.calibration.capture_visible_client')
+    def test_empty_slot_template_matches_unequipped_portrait_only(self, capture):
+        game = object.__new__(Game)
+        game.ensure_ready = Mock()
+        game.hwnd = 123
+        game.size = (1920, 1080)
+        game.regions = {'slot_1': (1257, 526, 1306, 575)}
+        game.image_match_confidence = 0.8
+        game.debug = False
+        empty = Image.open(select_pets.IMAGE_ASSET_DIR / '没有装备奇波.png').convert('RGB')
+        screenshot = Image.new('RGB', game.size)
+        screenshot.paste(empty, (1257 + 9, 526 + 9))
+        capture.return_value = screenshot
+        self.assertTrue(game.slot_is_empty('slot_1'))
+
+        occupied = Image.open(select_pets.IMAGE_ASSET_DIR / 'calibration_preview.png').convert('RGB')
+        capture.return_value = occupied
+        self.assertFalse(game.slot_is_empty('slot_1'))
 
     @patch('select_pets.time.sleep')
     @patch('select_pets.calibration.capture_visible_client')
@@ -467,6 +521,7 @@ class ChallengeFlowTests(unittest.TestCase):
             call.slot_portrait('slot_1'),
             call.click((30, 40)),
             call.wait_for_slot_change('slot_1', self.game.slot_portrait.return_value),
+            call.slot_is_empty('slot_1'),
             call.click_challenge_button('start_challenge', '开始挑战'),
             call.click_challenge_button('challenge_dismiss', '点击任意处关闭'),
         ])

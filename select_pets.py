@@ -31,6 +31,8 @@ DEFAULT_PAGE_TURN_INTERVAL = 0.1
 DEFAULT_PET_SCROLL_DURATION = 0.5
 DEFAULT_IMAGE_MATCH_CONFIDENCE = 0.8
 IMAGE_ASSET_DIR = user_data.RESOURCE_DIR / 'src'
+EMPTY_SLOT_TEMPLATE = '没有装备奇波.png'
+EMPTY_SLOT_TEMPLATE_WIDTH = 1920
 
 
 class ImageMatchTimeoutError(RuntimeError):
@@ -738,6 +740,37 @@ class Game:
                 raise RuntimeError('点击后未检测到槽位头像变化。')
             time.sleep(self.ocr_poll_interval)
 
+    def slot_is_empty(self, region):
+        """Return True when the slot portrait matches the unequipped reference image."""
+        if not math.isfinite(self.image_match_confidence) or not 0 <= self.image_match_confidence <= 1:
+            raise ValueError('图片匹配置信度必须在 0 到 1 之间。')
+        template_path = IMAGE_ASSET_DIR / EMPTY_SLOT_TEMPLATE
+        if not template_path.is_file():
+            raise RuntimeError(f'找不到图片匹配素材：{template_path}')
+        template = Image.open(template_path).convert('RGB')
+        scale = self.size[0] / EMPTY_SLOT_TEMPLATE_WIDTH
+        if scale != 1:
+            template = template.resize(
+                (max(1, round(template.width * scale)), max(1, round(template.height * scale))),
+                Image.Resampling.LANCZOS,
+            )
+        self.ensure_ready()
+        screenshot = calibration.capture_visible_client(self.hwnd)
+        if screenshot.size != self.size:
+            raise RuntimeError('游戏客户区分辨率改变，请停止操作并重新运行。')
+        crop = image_search_crop(screenshot, self.regions[region], template.size)
+        try:
+            match = pag.locate(template, crop, confidence=self.image_match_confidence)
+        except pag.ImageNotFoundException:
+            match = None
+        empty = match is not None
+        if getattr(self, 'debug', False):
+            logging.getLogger('select_pets').info(
+                'empty slot check region=%s file=%s confidence=%.3f empty=%s match=%s',
+                region, EMPTY_SLOT_TEMPLATE, self.image_match_confidence, empty, match,
+            )
+        return empty
+
 
 def ordered_task_names(records, progress, targets):
     result = []
@@ -849,9 +882,16 @@ def select_initialized_team(game, records, progress, chosen_names, delay, select
                 )
             game.click(point)
             game.wait_for_slot_change(slot_region, previous)
+            if game.slot_is_empty(slot_region):
+                print(f'{slot} 号槽仍是空槽，刚才点击卸下了「{name}」，正在重新装备', flush=True)
+                previous = game.slot_portrait(slot_region)
+                game.click(point)
+                game.wait_for_slot_change(slot_region, previous)
+                if game.slot_is_empty(slot_region):
+                    raise RuntimeError('再次点击后槽位仍是空槽。')
         except RuntimeError as error:
             raise RuntimeError(f'{slot} 号槽选择「{name}」失败（{record["page"]} 号小屋）：{error}') from error
-        print(f'{slot} 号槽头像已变化，已点击「{name}」，任务进度 {progress.get(name, 0)}/{GOAL}', flush=True)
+        print(f'{slot} 号槽已装备「{name}」，任务进度 {progress.get(name, 0)}/{GOAL}', flush=True)
     game.click_challenge_button('start_challenge', '开始挑战')
 
 
