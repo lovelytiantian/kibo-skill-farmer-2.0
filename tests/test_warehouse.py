@@ -298,11 +298,14 @@ class WarehouseTests(unittest.TestCase):
         self.assertIn('前进时长', labels)
         self.assertIn('Esc 最大尝试次数', labels)
         self.assertIn('界面图片匹配置信度（0～1）', labels)
+        self.assertIn('模拟真人行为（操作等待随机减少 0.1 秒或增加最多 0.3 秒）', labels)
+        self.assertFalse(manager.settings['humanize'])
         entry_delay = None
         save_button = None
+        humanize_box = None
 
         def collect(widget):
-            nonlocal entry_delay, save_button
+            nonlocal entry_delay, save_button, humanize_box
             try:
                 if str(widget.cget('text')) == '入场等待':
                     row = widget.grid_info()['row']
@@ -312,6 +315,9 @@ class WarehouseTests(unittest.TestCase):
                         if isinstance(child, ttk.Entry) and child.grid_info().get('row') == row)
                 if isinstance(widget, ttk.Button) and widget.cget('text') == '保存并退出':
                     save_button = widget
+                if (isinstance(widget, ttk.Checkbutton)
+                        and str(widget.cget('text')).startswith('模拟真人行为')):
+                    humanize_box = widget
             except tk.TclError:
                 pass
             for child in widget.winfo_children():
@@ -320,9 +326,13 @@ class WarehouseTests(unittest.TestCase):
         collect(dialog)
         entry_delay.delete(0, 'end')
         entry_delay.insert(0, '0.45')
+        humanize_box.invoke()
         save_button.invoke()
         self.assertEqual(manager.settings['entry_delay'], 0.45)
-        self.assertEqual(user_data.read_json(self.directory / 'settings.json')['entry_delay'], 0.45)
+        self.assertTrue(manager.settings['humanize'])
+        saved = user_data.read_json(self.directory / 'settings.json')
+        self.assertEqual(saved['entry_delay'], 0.45)
+        self.assertTrue(saved['humanize'])
         self.assertFalse(dialog.winfo_exists())
 
     def test_warehouse_scan_button_starts_without_dialog_and_calibration_uses_screenshot_editor(self):

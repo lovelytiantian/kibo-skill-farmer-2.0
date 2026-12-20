@@ -26,6 +26,7 @@ class TaskManagerHotkeyTests(unittest.TestCase):
         ):
             self.assertIn(key, settings)
         self.assertTrue(settings['debug'])
+        self.assertFalse(settings['humanize'])
         self.assertEqual(settings['stop_hotkey'], 'Ctrl+C')
         self.assertEqual(settings['catalog_recognition_delay'], 2.0)
         self.assertEqual(settings['catalog_page_turn_interval'], 2.0)

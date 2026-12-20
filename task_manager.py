@@ -502,6 +502,7 @@ class TaskManager:
             'esc_retry_count': select_pets.DEFAULT_ESC_RETRY_COUNT,
             'image_match_confidence': select_pets.DEFAULT_IMAGE_MATCH_CONFIDENCE,
             'debug': True,
+            'humanize': False,
             'stop_hotkey': DEFAULT_STOP_HOTKEY,
         }
         try:
@@ -521,7 +522,7 @@ class TaskManager:
             delays = {
                 key: float(data.get(key, defaults[key]))
                 for key in defaults if key not in (
-                    'stop_hotkey', 'debug', 'esc_retry_count', 'image_match_confidence',
+                    'stop_hotkey', 'debug', 'humanize', 'esc_retry_count', 'image_match_confidence',
                     'max_pages', 'catalog_max_pages', 'catalog_detect_retries',
                     'catalog_recognition_delay', 'catalog_page_turn_interval')
             }
@@ -553,11 +554,14 @@ class TaskManager:
             debug = data.get('debug', defaults['debug'])
             if not isinstance(debug, bool):
                 raise ValueError
+            humanize = data.get('humanize', defaults['humanize'])
+            if not isinstance(humanize, bool):
+                raise ValueError
             return {
                 **defaults, **delays, 'esc_retry_count': esc_retry_count, 'max_pages': max_pages,
                 'catalog_max_pages': catalog_max_pages,
                 'catalog_detect_retries': catalog_detect_retries,
-                'debug': debug, 'stop_hotkey': stop_hotkey,
+                'debug': debug, 'humanize': humanize, 'stop_hotkey': stop_hotkey,
                 'image_match_confidence': image_match_confidence,
             }
         except (OSError, ValueError, TypeError, json.JSONDecodeError):
@@ -1080,6 +1084,11 @@ class TaskManager:
         debug_var = tk.BooleanVar(value=self.settings['debug'])
         ttk.Checkbutton(hotkey_frame, text='debug（生成 OCR 日志和裁剪图片）',
                         variable=debug_var).pack(side='left', padx=(14, 0))
+        humanize_var = tk.BooleanVar(value=self.settings['humanize'])
+        ttk.Checkbutton(
+            frame, text='模拟真人行为（操作等待随机减少 0.1 秒或增加最多 0.3 秒）',
+            variable=humanize_var,
+        ).grid(row=3, column=0, columnspan=4, sticky='w', pady=(0, 10))
 
         def save():
             try:
@@ -1108,7 +1117,8 @@ class TaskManager:
                 return
             settings = {
                 **self.settings, **delays, 'stop_hotkey': stop_hotkey,
-                'debug': debug_var.get(), 'image_match_confidence': image_match_confidence,
+                'debug': debug_var.get(), 'humanize': humanize_var.get(),
+                'image_match_confidence': image_match_confidence,
             }
             try:
                 user_data.save_settings(settings, user_data.SETTINGS_PATH)
@@ -2247,6 +2257,8 @@ class TaskManager:
             command.extend(('--target', name))
         if self.settings['debug']:
             command.append('--debug')
+        if self.settings['humanize']:
+            command.append('--humanize')
         run_dir = None
         try:
             run_dir = self._begin_run('challenge')

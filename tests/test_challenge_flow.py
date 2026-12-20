@@ -576,6 +576,83 @@ class ChallengeFlowTests(unittest.TestCase):
         ])
         self.assertEqual(self.game.progress, {'甲甲甲': 50, '乙乙乙': 50})
 
+    def test_operation_wait_jitters_only_when_enabled_and_never_goes_negative(self):
+        self.assertEqual(select_pets.operation_wait(0.4, False), 0.4)
+        self.assertEqual(select_pets.operation_wait(0, True), 0)
+        with patch('select_pets.random.uniform', return_value=0.2) as jitter:
+            self.assertAlmostEqual(select_pets.operation_wait(0.4, True), 0.6)
+            jitter.assert_called_once_with(-0.1, 0.3)
+        with patch('select_pets.random.uniform', return_value=-0.1):
+            self.assertEqual(select_pets.operation_wait(0.05, True), 0)
+
+    @patch('select_pets.time.sleep')
+    @patch('select_pets.random.uniform', return_value=0.2)
+    @patch('select_pets.time.monotonic', side_effect=[0, 1])
+    @patch('select_pets.pyinput.keyDown')
+    @patch('select_pets.pyinput.keyUp')
+    @patch('select_pets.pyinput.press')
+    def test_humanize_jitters_entry_and_shift_waits_but_not_forward_hold(
+            self, press, key_up, key_down, monotonic, jitter, sleep):
+        game = object.__new__(Game)
+        game.ensure_ready = Mock()
+        game.humanize = True
+        game.walk_forward(0.31, 0.2)
+        self.assertEqual(sleep.call_args_list, [call(0.51), call(0.35)])
+        self.assertEqual(jitter.call_count, 2)
+
+    @patch('select_pets.time.sleep')
+    @patch('select_pets.random.uniform', return_value=-0.1)
+    def test_humanize_jitters_escape_pause_and_keeps_image_timeout(self, jitter, sleep):
+        game = object.__new__(Game)
+        game.press = Mock()
+        game.humanize = True
+        game.wait_for_image = Mock(return_value=object())
+
+        game.confirm_escape_menu(retry_count=5, retry_interval=0.15)
+
+        sleep.assert_called_once_with(0.05)
+        game.wait_for_image.assert_called_once_with(
+            'challenge_retry', '重新挑战本间.png', timeout=0.15)
+
+    @patch('select_pets.time.sleep')
+    @patch('select_pets.random.uniform', return_value=0.3)
+    @patch('select_pets.save_progress')
+    @patch('select_pets.q_skill_loop', side_effect=lambda _game, stop, _interval: stop.wait())
+    @patch('select_pets.select_initialized_team')
+    def test_humanize_jitters_slot_switch_and_leaves_poll_interval(
+            self, select_team, q_loop, save, jitter, sleep):
+        self.records = self.records[:1]
+        self.game.progress = {'甲甲甲': 49}
+        self.game.humanize = True
+        self.game.ocr_poll_interval = 1.0
+        with patch('select_pets.print'):
+            run_challenges(
+                self.game, self.records, ['甲甲甲'], {'甲甲甲'}, False, 0.1,
+                None, entry_delay=0.31, forward_duration=0.8, selection_delay=0.2,
+                slot_switch_delay=0.4, interface_load_delay=0.6, q_repeat_interval=0.04,
+            )
+        self.game.walk_forward.assert_called_once_with(0.31, 0.8)
+        self.assertEqual(
+            sleep.call_args_list,
+            [call(0.7), call(0.7), call(0.7), call(0.9), call(0.9)],
+        )
+        self.game.confirm_escape_menu.assert_called_once_with(5, 0.2)
+
+    @patch('select_pets.time.sleep')
+    @patch('select_pets.random.uniform', return_value=0.3)
+    def test_humanize_does_not_jitter_screen_poll_interval(self, jitter, sleep):
+        game = object.__new__(Game)
+        game.humanize = True
+        game.debug = False
+        game.ocr_poll_interval = 1.0
+        game.ocr_wait_timeout = 2
+        game.read_region_text = Mock(side_effect=['', '开始挑战'])
+
+        game.wait_for_text('start_challenge', '开始挑战')
+
+        sleep.assert_called_once_with(1.0)
+        jitter.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()

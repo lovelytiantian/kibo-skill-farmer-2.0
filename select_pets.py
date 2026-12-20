@@ -3,6 +3,7 @@
 import argparse
 import logging
 import math
+import random
 import re
 import subprocess
 import sys
@@ -65,7 +66,33 @@ DEFAULT_CHALLENGE_DELAYS = {
     'window_activation_delay': calibration.DEFAULT_WINDOW_ACTIVATION_DELAY,
 }
 DEFAULT_ESC_RETRY_COUNT = 5
+HUMANIZE_OFFSET_MIN = -0.1
+HUMANIZE_OFFSET_MAX = 0.3
 DELAY_VALIDATION_MESSAGE = '延迟须为 0 到 10 秒，超时须大于 0 且不超过 600 秒。翻页、画面检查和 Esc 重试间隔须大于 0。'
+
+
+def humanize_enabled(game):
+    """Mock games expose every attribute, so only an explicit True enables jitter."""
+    return getattr(game, 'humanize', False) is True
+
+
+def operation_wait(seconds, humanize=False):
+    """Return one operation pause. Zero stays zero; jitter never goes below zero."""
+    if not humanize or seconds <= 0:
+        return seconds
+    return max(0.0, round(seconds + random.uniform(HUMANIZE_OFFSET_MIN, HUMANIZE_OFFSET_MAX), 3))
+
+
+def sleep_operation(seconds, *, humanize=False, skip_zero=False, debug=False, label=''):
+    delay = operation_wait(seconds, humanize)
+    if humanize and debug:
+        logging.getLogger('select_pets').info(
+            'humanize wait label=%s base=%.3f actual=%.3f', label, seconds, delay,
+        )
+    if skip_zero and not delay:
+        return delay
+    time.sleep(delay)
+    return delay
 
 
 def valid_delay(key, seconds):
@@ -490,6 +517,7 @@ class Game:
     ocr_poll_interval = DEFAULT_CHALLENGE_DELAYS['ocr_poll_interval']
     ocr_wait_timeout = DEFAULT_CHALLENGE_DELAYS['ocr_wait_timeout']
     image_match_confidence = DEFAULT_IMAGE_MATCH_CONFIDENCE
+    humanize = False
 
     def __init__(self, hwnd, size, regions, ocr_engine, progress_path, progress):
         self.hwnd = hwnd
@@ -499,6 +527,7 @@ class Game:
         self.progress_path = progress_path
         self.progress = progress
         self.debug = False
+        self.humanize = False
 
     def ensure_ready(self):
         pyinput._failSafeCheck()
@@ -620,7 +649,11 @@ class Game:
             raise ValueError('Esc 重试间隔必须是大于 0 的有限秒数。')
         for attempt in range(1, retry_count + 1):
             self.press('esc')
-            time.sleep(retry_interval)
+            sleep_operation(
+                retry_interval, humanize=self.humanize is True,
+                debug=getattr(self, 'debug', False) is True,
+                label='esc_retry_interval',
+            )
             try:
                 self.wait_for_image('challenge_retry', '重新挑战本间.png', timeout=retry_interval)
             except ImageMatchTimeoutError:
@@ -640,10 +673,16 @@ class Game:
         try:
             deadline = time.monotonic() + forward_duration
             if entry_delay:
-                time.sleep(entry_delay)
+                sleep_operation(
+                    entry_delay, humanize=self.humanize is True, skip_zero=True,
+                    debug=getattr(self, 'debug', False) is True, label='entry_delay',
+                )
             self.ensure_ready()
             pyinput.press('shift', _pause=False)
-            time.sleep(self.shift_tap_interval)
+            sleep_operation(
+                self.shift_tap_interval, humanize=self.humanize is True,
+                debug=getattr(self, 'debug', False) is True, label='shift_tap_interval',
+            )
             self.ensure_ready()
             pyinput.press('shift', _pause=False)
             remaining = deadline - time.monotonic()
@@ -657,7 +696,10 @@ class Game:
         pyinput.click(*screen_point, _pause=False)
         print(f'鼠标左键点击已发送：客户区={point}，屏幕={screen_point}', flush=True)
         if page_turn_interval:
-            time.sleep(page_turn_interval)
+            sleep_operation(
+                page_turn_interval, humanize=self.humanize is True, skip_zero=True,
+                debug=getattr(self, 'debug', False) is True, label='page_turn_interval',
+            )
 
     def click_challenge_button(self, region, expected_text):
         """Retry while the label is visible and confirm disappearance twice."""
@@ -701,7 +743,10 @@ class Game:
             )
         self.ensure_ready()
         scroll_pet_list(pyinput.scroll, self.pet_scroll_duration)
-        time.sleep(self.pet_scroll_down_delay)
+        sleep_operation(
+            self.pet_scroll_down_delay, humanize=self.humanize is True,
+            debug=getattr(self, 'debug', False) is True, label='pet_scroll_down_delay',
+        )
 
     def switch_to_page(self, target_page, delay, current_page=None):
         if current_page is None:
@@ -714,7 +759,10 @@ class Game:
         for _ in range(abs(target_page - current_page)):
             self.click(point, page_turn_interval=delay)
             if delay:
-                time.sleep(delay)
+                sleep_operation(
+                    delay, humanize=self.humanize is True, skip_zero=True,
+                    debug=getattr(self, 'debug', False) is True, label='page_turn_interval',
+                )
             current_page += direction
 
     def slot_portrait(self, region):
@@ -812,7 +860,10 @@ def select_initialized_team(game, records, progress, chosen_names, delay, select
             )
         game.click(game.center(slot_region))
         if selection_delay:
-            time.sleep(selection_delay)
+            sleep_operation(
+                selection_delay, humanize=humanize_enabled(game), skip_zero=True,
+                debug=getattr(game, 'debug', False) is True, label='selection_delay',
+            )
         # The hut animation can lag behind the slot click, especially after
         # confirming a team change. Retry OCR instead of proceeding with an
         # empty/invalid page number and leaving the mouse idle.
@@ -845,7 +896,10 @@ def select_initialized_team(game, records, progress, chosen_names, delay, select
                 logging.getLogger('select_pets').info(
                     'selection slot=%s waiting %.3fs for pet hut to open', slot, selection_delay,
                 )
-            time.sleep(selection_delay)
+            sleep_operation(
+                selection_delay, humanize=humanize_enabled(game), skip_zero=True,
+                debug=getattr(game, 'debug', False) is True, label='selection_delay',
+            )
         game.switch_to_page(record['page'], delay, current_page=current_page)
         # Do not assume that the page-turn interval means the new page has
         # finished rendering. Confirm the target page before starting the
@@ -857,7 +911,10 @@ def select_initialized_team(game, records, progress, chosen_names, delay, select
                 slot, selection_delay,
             )
         if selection_delay:
-            time.sleep(selection_delay)
+            sleep_operation(
+                selection_delay, humanize=humanize_enabled(game), skip_zero=True,
+                debug=getattr(game, 'debug', False) is True, label='selection_delay',
+            )
         if record.get('viewport') == 'bottom':
             game.scroll_down()
         viewport = record.get('viewport', 'top')
@@ -937,9 +994,15 @@ def run_challenges(game, records, chosen, targets, smart, page_turn_interval, co
             q_thread.start()
             try:
                 for slot in (2, 3):
-                    time.sleep(slot_switch_delay)
+                    sleep_operation(
+                        slot_switch_delay, humanize=humanize_enabled(game),
+                        debug=getattr(game, 'debug', False) is True, label='slot_switch_delay',
+                    )
                     game.press(str(slot))
-                time.sleep(slot_switch_delay)
+                sleep_operation(
+                    slot_switch_delay, humanize=humanize_enabled(game),
+                    debug=getattr(game, 'debug', False) is True, label='slot_switch_delay',
+                )
             finally:
                 stop_q.set()
                 q_thread.join()
@@ -947,7 +1010,10 @@ def run_challenges(game, records, chosen, targets, smart, page_turn_interval, co
                 raise q_errors[0]
             game.confirm_escape_menu(esc_retry_count, esc_retry_interval)
             if interface_load_delay:
-                time.sleep(interface_load_delay)
+                sleep_operation(
+                    interface_load_delay, humanize=humanize_enabled(game), skip_zero=True,
+                    debug=getattr(game, 'debug', False) is True, label='interface_load_delay',
+                )
 
             updated = game.progress.copy()
             for name in chosen:
@@ -963,7 +1029,10 @@ def run_challenges(game, records, chosen, targets, smart, page_turn_interval, co
 
         game.click_region_center('challenge_edit_team')
         if interface_load_delay:
-            time.sleep(interface_load_delay)
+            sleep_operation(
+                interface_load_delay, humanize=humanize_enabled(game), skip_zero=True,
+                debug=getattr(game, 'debug', False) is True, label='interface_load_delay',
+            )
         game.wait_for_image('challenge_confirm_team', '确认.png')
         game.click_region_center('challenge_confirm_team')
         game.wait_for_selection_screen()
@@ -984,6 +1053,7 @@ def main():
     parser.add_argument('--window-title', help='由 GUI 选择的游戏窗口标题。')
     parser.add_argument('--smart-match', action='store_true')
     parser.add_argument('--debug', action='store_true', help='在 ocr_debug 保存运行日志和 OCR 裁剪图。')
+    parser.add_argument('--humanize', action='store_true', help='给操作等待加上随机偏移。')
     parser.add_argument('--page-turn-interval', '--delay', dest='page_turn_interval', type=float,
                         default=DEFAULT_PAGE_TURN_INTERVAL)
     parser.add_argument('--image-match-confidence', type=float,
@@ -1043,7 +1113,14 @@ def main():
         if title != selected_title:
             raise RuntimeError(f'所选窗口「{selected_title}」与区域标定窗口「{title}」不一致。')
         print('正在将游戏窗口置于前台…', flush=True)
-        if not calibration.activate_window(hwnd, delay=challenge_delays.pop('window_activation_delay')):
+        activation_base = challenge_delays.pop('window_activation_delay')
+        activation_delay = operation_wait(activation_base, args.humanize)
+        if args.humanize and args.debug:
+            logging.getLogger('select_pets').info(
+                'humanize wait label=window_activation_delay base=%.3f actual=%.3f',
+                activation_base, activation_delay,
+            )
+        if not calibration.activate_window(hwnd, delay=activation_delay):
             raise RuntimeError('无法将游戏窗口置于前台；请检查窗口是否最小化、被覆盖或处于独占全屏。')
         try:
             size = calibration.validate_resolution(calibration.client_size(hwnd))
@@ -1058,6 +1135,7 @@ def main():
         ))
         game = Game(hwnd, size, regions, ocr_engine, args.pet_data, progress)
         game.debug = args.debug
+        game.humanize = args.humanize
         game.image_match_confidence = args.image_match_confidence
         game.pet_scroll_down_delay = challenge_delays.pop('pet_scroll_down_delay')
         game.pet_scroll_duration = challenge_delays.pop('pet_scroll_duration')
