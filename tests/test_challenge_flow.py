@@ -1,4 +1,7 @@
+import logging
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, call, patch
 
 from PIL import Image
@@ -389,6 +392,62 @@ class ChallengeFlowTests(unittest.TestCase):
 
         save_crop.assert_not_called()
         sleep.assert_not_called()
+
+    def test_note_writes_the_same_progress_line_to_the_challenge_log(self):
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        log_path = directory / 'challenge.log'
+        handler = logging.FileHandler(log_path, encoding='utf-8')
+        logger = logging.getLogger('select_pets')
+        logger.addHandler(handler)
+        logger.setLevel(logging.INFO)
+        try:
+            with patch('select_pets.print') as printed:
+                select_pets.note('1 号槽仍是空槽，刚才点击卸下了「甲甲甲」，正在重新装备')
+        finally:
+            logger.removeHandler(handler)
+            handler.close()
+        printed.assert_called_once_with(
+            '1 号槽仍是空槽，刚才点击卸下了「甲甲甲」，正在重新装备', flush=True)
+        self.assertIn('1 号槽仍是空槽，刚才点击卸下了「甲甲甲」，正在重新装备',
+                      log_path.read_text(encoding='utf-8'))
+
+    @patch('select_pets.calibration.capture_visible_client')
+    def test_debug_empty_slot_check_saves_the_slot_crop(self, capture):
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        game = object.__new__(Game)
+        game.ensure_ready = Mock()
+        game.hwnd = 123
+        game.size = (1920, 1080)
+        game.regions = {'slot_1': (1257, 526, 1306, 575)}
+        game.image_match_confidence = 0.8
+        game.debug = True
+        empty = Image.open(select_pets.IMAGE_ASSET_DIR / '没有装备奇波.png').convert('RGB')
+        screenshot = Image.new('RGB', game.size)
+        screenshot.paste(empty, (1257 + 9, 526 + 9))
+        capture.return_value = screenshot
+
+        with patch.object(select_pets, 'DEBUG_LOG_PATH', directory / 'challenge.log'):
+            self.assertTrue(game.slot_is_empty('slot_1'))
+            game.debug = False
+            self.assertTrue(game.slot_is_empty('slot_1'))
+
+        saved = list(directory.glob('empty_slot_slot_1_*.png'))
+        self.assertEqual([path.name for path in saved], ['empty_slot_slot_1_01_empty.png'])
+
+    @patch('select_pets.time.sleep')
+    @patch('select_pets.pyinput.click')
+    def test_page_turn_waits_once_after_each_arrow_click(self, click, sleep):
+        game = object.__new__(Game)
+        game.humanize = False
+        game.debug = False
+        game.center = Mock(return_value=(40, 50))
+        game.position = Mock(return_value=(140, 150))
+
+        with patch('select_pets.note'):
+            game.switch_to_page(3, 0.4, current_page=1)
+
+        self.assertEqual(click.call_count, 2)
+        self.assertEqual(sleep.call_args_list, [call(0.4), call(0.4)])
 
     @patch('select_pets.pyinput')
     def test_q_loop_presses_q_once_per_interval_until_stopped(self, keyboard):

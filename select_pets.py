@@ -129,6 +129,12 @@ def configure_run(run_dir):
     global DEBUG_LOG_PATH
     DEBUG_LOG_PATH = Path(run_dir) / log_retention.log_name('challenge')
     return DEBUG_LOG_PATH
+
+
+def note(message):
+    """Show a challenge progress line and keep the same line in the run log."""
+    print(message, flush=True)
+    logging.getLogger('select_pets').info('%s', message)
 # Name strips are only ~16-19 px tall, so exact catalog hits can score below the
 # user threshold. Unique catalog corrections use the same floor.
 CATALOG_NAME_FLOOR = 0.70
@@ -584,6 +590,10 @@ class Game:
             except (RuntimeError, ValueError, TypeError):
                 displayed_page = None
             if displayed_page == target_page:
+                if getattr(self, 'debug', False):
+                    logging.getLogger('select_pets').info(
+                        'page confirmation target=%s displayed=%s', target_page, displayed_page,
+                    )
                 return
             time.sleep(self.ocr_poll_interval)
         raise RuntimeError(
@@ -593,9 +603,9 @@ class Game:
 
     def wait_for_selection_screen(self):
         """Wait until the start-challenge reference image appears in its region."""
-        print('正在等待「开始挑战」图片匹配…', flush=True)
+        note('正在等待「开始挑战」图片匹配…')
         self.wait_for_image('start_challenge', '开始挑战.png')
-        print('「开始挑战」图片已匹配，已确认选宠界面。', flush=True)
+        note('「开始挑战」图片已匹配，已确认选宠界面。')
 
     def wait_for_image(self, region, filename, timeout=None):
         """Wait for a reference image to match inside a calibrated client region."""
@@ -659,10 +669,10 @@ class Game:
             except ImageMatchTimeoutError:
                 pass
             else:
-                print(f'已确认 Esc 菜单（第 {attempt}/{retry_count} 次）。', flush=True)
+                note(f'已确认 Esc 菜单（第 {attempt}/{retry_count} 次）。')
                 return
             if attempt < retry_count:
-                print(f'第 {attempt}/{retry_count} 次 Esc 后图片未匹配到「重新挑战本间」，将重试。', flush=True)
+                note(f'第 {attempt}/{retry_count} 次 Esc 后图片未匹配到「重新挑战本间」，将重试。')
         raise RuntimeError(
             f'连续发送 {retry_count} 次 Esc 后，仍未匹配到「重新挑战本间」图片；已停止，未更新本轮进度。'
         )
@@ -694,7 +704,7 @@ class Game:
     def click(self, point, page_turn_interval=0.0):
         screen_point = self.position(point)
         pyinput.click(*screen_point, _pause=False)
-        print(f'鼠标左键点击已发送：客户区={point}，屏幕={screen_point}', flush=True)
+        note(f'鼠标左键点击已发送：客户区={point}，屏幕={screen_point}')
         if page_turn_interval:
             sleep_operation(
                 page_turn_interval, humanize=self.humanize is True, skip_zero=True,
@@ -713,7 +723,7 @@ class Game:
                 missing = False
                 self.click(point)
             elif missing:
-                print(f'已确认「{expected_text}」消失。', flush=True)
+                note(f'已确认「{expected_text}」消失。')
                 return
             else:
                 missing = True
@@ -758,11 +768,6 @@ class Game:
         direction = -1 if current_page > target_page else 1
         for _ in range(abs(target_page - current_page)):
             self.click(point, page_turn_interval=delay)
-            if delay:
-                sleep_operation(
-                    delay, humanize=self.humanize is True, skip_zero=True,
-                    debug=getattr(self, 'debug', False) is True, label='page_turn_interval',
-                )
             current_page += direction
 
     def slot_portrait(self, region):
@@ -784,6 +789,10 @@ class Game:
                     'slot confirmation region=%s difference=%.2f threshold=12', region, difference,
                 )
             if difference >= 12:
+                if getattr(self, 'debug', False):
+                    logging.getLogger('select_pets').info(
+                        'slot confirmation region=%s changed difference=%.2f', region, difference,
+                    )
                 return
             if time.monotonic() >= deadline:
                 raise RuntimeError('点击后未检测到槽位头像变化。')
@@ -813,12 +822,30 @@ class Game:
         except pag.ImageNotFoundException:
             match = None
         empty = match is not None
+        crop_name = ''
         if getattr(self, 'debug', False):
+            crop_name = self.save_slot_check_crop(region, crop, empty)
             logging.getLogger('select_pets').info(
-                'empty slot check region=%s file=%s confidence=%.3f empty=%s match=%s',
-                region, EMPTY_SLOT_TEMPLATE, self.image_match_confidence, empty, match,
+                'empty slot check region=%s file=%s confidence=%.3f empty=%s match=%s crop=%s',
+                region, EMPTY_SLOT_TEMPLATE, self.image_match_confidence, empty, match, crop_name,
             )
         return empty
+
+    def save_slot_check_crop(self, region, crop, empty):
+        """Save the slot image used by one empty-slot check beside the run log."""
+        index = getattr(self, '_slot_check_index', 0) + 1
+        self._slot_check_index = index
+        state = 'empty' if empty else 'occupied'
+        path = DEBUG_LOG_PATH.parent / f'empty_slot_{region}_{index:02d}_{state}.png'
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            crop.save(path)
+        except OSError as error:
+            logging.getLogger('select_pets').info(
+                'empty slot crop save failed region=%s error=%s', region, error,
+            )
+            return ''
+        return path.name
 
 
 def ordered_task_names(records, progress, targets):
@@ -941,7 +968,7 @@ def select_initialized_team(game, records, progress, chosen_names, delay, select
             game.click(point)
             game.wait_for_slot_change(slot_region, previous)
             if game.slot_is_empty(slot_region):
-                print(f'{slot} 号槽仍是空槽，刚才点击卸下了「{name}」，正在重新装备', flush=True)
+                note(f'{slot} 号槽仍是空槽，刚才点击卸下了「{name}」，正在重新装备')
                 previous = game.slot_portrait(slot_region)
                 game.click(point)
                 game.wait_for_slot_change(slot_region, previous)
@@ -949,7 +976,7 @@ def select_initialized_team(game, records, progress, chosen_names, delay, select
                     raise RuntimeError('再次点击后槽位仍是空槽。')
         except RuntimeError as error:
             raise RuntimeError(f'{slot} 号槽选择「{name}」失败（{record["page"]} 号小屋）：{error}') from error
-        print(f'{slot} 号槽已装备「{name}」，任务进度 {progress.get(name, 0)}/{GOAL}', flush=True)
+        note(f'{slot} 号槽已装备「{name}」，任务进度 {progress.get(name, 0)}/{GOAL}')
     game.click_challenge_button('start_challenge', '开始挑战')
 
 
@@ -975,7 +1002,7 @@ def run_challenges(game, records, chosen, targets, smart, page_turn_interval, co
             game, records, game.progress, chosen, page_turn_interval, selection_delay, coordinate_size,
         )
         while True:
-            print('等待「点击任意处关闭」…', flush=True)
+            note('等待「点击任意处关闭」…')
             game.click_challenge_button('challenge_dismiss', '点击任意处关闭')
             game.walk_forward(entry_delay, forward_duration)
             stop_q = threading.Event()
@@ -1022,7 +1049,7 @@ def run_challenges(game, records, chosen, targets, smart, page_turn_interval, co
             save_progress(game.progress_path, updated)
             game.progress.update(updated)
             counts = '、'.join(f'{name} {updated[name]}/{GOAL}' for name in chosen)
-            print(f'本轮进度已保存：{counts}', flush=True)
+            note(f'本轮进度已保存：{counts}')
             if team_finished:
                 break
             game.click_region_center('challenge_retry')
@@ -1037,7 +1064,7 @@ def run_challenges(game, records, chosen, targets, smart, page_turn_interval, co
         game.click_region_center('challenge_confirm_team')
         game.wait_for_selection_screen()
         if not ordered_task_names(records, game.progress, targets):
-            print('所有可匹配的宠物任务已完成。', flush=True)
+            note('所有可匹配的宠物任务已完成。')
             return
         chosen = choose_team_records(records, game.progress, targets, smart)
 
@@ -1089,7 +1116,7 @@ def main():
         if missing:
             raise ValueError('请先在设置中标定挑战区域：' + '、'.join(missing))
         progress = load_progress(args.pet_data)
-        print('正在加载 OCR 模型…', flush=True)
+        note('正在加载 OCR 模型…')
         ocr_engine = get_ocr_engine()
         index = load_index(args.pet_data)
         if index['window']['title'] != title:
@@ -1112,7 +1139,7 @@ def main():
         hwnd = selected[0]
         if title != selected_title:
             raise RuntimeError(f'所选窗口「{selected_title}」与区域标定窗口「{title}」不一致。')
-        print('正在将游戏窗口置于前台…', flush=True)
+        note('正在将游戏窗口置于前台…')
         activation_base = challenge_delays.pop('window_activation_delay')
         activation_delay = operation_wait(activation_base, args.humanize)
         if args.humanize and args.debug:
@@ -1128,7 +1155,7 @@ def main():
             raise RuntimeError(str(error)) from error
         if calibration.foreground_window() != hwnd:
             raise RuntimeError('游戏窗口置前后未能保持前台状态，已取消任务。')
-        print('已确认游戏窗口在前台，正在读取客户区标定。', flush=True)
+        note('已确认游戏窗口在前台，正在读取客户区标定。')
         _title, _size, regions = load_config(args.regions, target_size=size)
         index_size = calibration.validate_resolution((
             index['window']['client_width'], index['window']['client_height']
@@ -1149,7 +1176,9 @@ def main():
         return 0
     except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError,
             pyinput.FailSafeException, KeyboardInterrupt) as error:
-        print(f'已停止：{error or "用户中断"}', file=sys.stderr)
+        message = f'已停止：{error or "用户中断"}'
+        print(message, file=sys.stderr)
+        logging.getLogger('select_pets').info('%s', message)
         return 1
 
 
