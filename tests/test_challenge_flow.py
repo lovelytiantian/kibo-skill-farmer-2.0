@@ -305,6 +305,26 @@ class ChallengeFlowTests(unittest.TestCase):
 
         self.assertIsNotNone(match)
 
+    @patch('select_pets.calibration.capture_visible_client')
+    def test_confirm_button_matches_when_template_is_offset_from_region(self, capture):
+        game = object.__new__(Game)
+        game.ensure_ready = Mock()
+        game.hwnd = 123
+        game.size = (1920, 1080)
+        game.regions = {'challenge_confirm_team': (1091, 628, 1401, 698)}
+        game.image_match_confidence = 0.8
+        game.debug = False
+        game.ocr_poll_interval = 0.1
+        template = Image.open(select_pets.IMAGE_ASSET_DIR / '确认.png').convert('RGB')
+        screenshot = Image.new('RGB', game.size, (88, 88, 83))
+        screenshot.paste(template, (1094, 637))
+        capture.return_value = screenshot
+
+        match = game.wait_for_image('challenge_confirm_team', '确认.png', timeout=1)
+
+        self.assertEqual(template.size, (300, 49))
+        self.assertIsNotNone(match)
+
     @patch('select_pets.time.sleep')
     @patch('select_pets.time.monotonic', side_effect=(0, 0, 2))
     @patch('select_pets.pag.locate', return_value=None)
