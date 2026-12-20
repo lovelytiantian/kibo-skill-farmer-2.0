@@ -160,6 +160,8 @@ class WarehouseTests(unittest.TestCase):
         order = [manager.window_combo, manager.catalog_calibrate_button, manager.tree,
                  manager.warehouse_calibrate_button, manager.create_frame, manager.start_button]
         self.assertEqual([y(w) for w in order], sorted(y(w) for w in order))
+        self.assertLess(manager.mascot_label.winfo_rootx(), manager.window_combo.winfo_rootx())
+        self.assertTrue(manager.mascot_label.cget('image'))
         self.assertEqual(manager.game_frame.cget('text'), '1. 游戏进程/窗口选择')
         self.assertEqual(manager.catalog_frame.cget('text'), '2. 图鉴标定与数据扫描')
         self.assertEqual(manager.list_frame.cget('text'), '3. 图鉴-仓库-任务 数据列表')

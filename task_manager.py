@@ -36,6 +36,9 @@ PREVIEW_TITLE = '预览界面，请确保您的游戏界面与预览界面一致
 EMPTY_NAME = '(空)'
 GRID_ROWS = 6
 GRID_COLUMNS = pet_store.COLUMNS
+MASCOT_PATH = user_data.RESOURCE_DIR / 'src' / 'mascot.png'
+MASCOT_WIDTH = 360
+MAIN_CONTENT_WIDTH = 880
 
 
 def _record_location(record):
@@ -185,8 +188,8 @@ class TaskManager:
     def __init__(self, root: tk.Tk):
         self.root = root
         self.root.title('自动刷图鉴奇波特技')
-        self.root.geometry('880x1200')
-        self.root.minsize(760, 1100)
+        self.root.geometry(f'{MAIN_CONTENT_WIDTH + MASCOT_WIDTH + 40}x1200')
+        self.root.minsize(MAIN_CONTENT_WIDTH + MASCOT_WIDTH, 1100)
         self.root.protocol('WM_DELETE_WINDOW', self.close)
         self.progress: dict[str, int] = {}
         self.editing_name: str | None = None
@@ -227,8 +230,10 @@ class TaskManager:
         outer = ttk.Frame(self.root, padding=14)
         self.outer = outer
         outer.pack(fill='both', expand=True)
-        outer.columnconfigure(0, weight=1)
+        outer.columnconfigure(0, weight=0)
+        outer.columnconfigure(1, weight=1)
         outer.rowconfigure(2, weight=1)
+        self._build_mascot(outer)
 
         # 自上而下按玩家的操作顺序排列：选窗口 -> 图鉴标定 -> 任务列表 -> 仓库标定 -> 手动编辑 -> 开始任务。
         section_font = tkfont.nametofont('TkDefaultFont').copy()
@@ -238,7 +243,7 @@ class TaskManager:
         game_frame = ttk.LabelFrame(outer, text='1. 游戏进程/窗口选择', padding=10,
                                     style='MainSection.TLabelframe')
         self.game_frame = game_frame
-        game_frame.grid(row=0, column=0, sticky='ew', pady=(0, 8))
+        game_frame.grid(row=0, column=1, sticky='ew', pady=(0, 8))
         game_frame.columnconfigure(0, weight=1)
         self.window_combo = ttk.Combobox(game_frame, state='readonly')
         self.window_combo.grid(row=0, column=0, sticky='ew', padx=(0, 8))
@@ -248,7 +253,7 @@ class TaskManager:
         catalog_frame = ttk.LabelFrame(outer, text='2. 图鉴标定与数据扫描', padding=(10, 6),
                                        style='MainSection.TLabelframe')
         self.catalog_frame = catalog_frame
-        catalog_frame.grid(row=1, column=0, sticky='ew', pady=(0, 8))
+        catalog_frame.grid(row=1, column=1, sticky='ew', pady=(0, 8))
         self.catalog_calibrate_button = ttk.Button(
             catalog_frame, text='图鉴区域标定', command=lambda: self.open_catalog_calibration())
         self.catalog_calibrate_button.grid(row=0, column=0, padx=(0, 6))
@@ -265,13 +270,13 @@ class TaskManager:
         list_frame = ttk.LabelFrame(outer, text='3. 图鉴-仓库-任务 数据列表', padding=8,
                                     style='MainSection.TLabelframe')
         self.list_frame = list_frame
-        list_frame.grid(row=2, column=0, sticky='nsew', pady=(0, 8))
+        list_frame.grid(row=2, column=1, sticky='nsew', pady=(0, 8))
         list_frame.columnconfigure(0, weight=1)
         list_frame.rowconfigure(1, weight=1)
 
         create_frame = ttk.LabelFrame(outer, text='图鉴数据手动编辑', padding=10)
         self.create_frame = create_frame
-        create_frame.grid(row=4, column=0, sticky='ew', pady=(0, 8))
+        create_frame.grid(row=4, column=1, sticky='ew', pady=(0, 8))
         create_frame.columnconfigure(1, weight=1)
         ttk.Label(create_frame, text='宠物名称').grid(row=0, column=0, sticky='w', padx=(0, 8), pady=4)
         name_entry = ttk.Entry(create_frame, textvariable=self.name_var, state='readonly')
@@ -362,7 +367,7 @@ class TaskManager:
         warehouse_frame = ttk.LabelFrame(outer, text='4. 仓库标定与数据扫描', padding=(10, 6),
                                          style='MainSection.TLabelframe')
         self.warehouse_frame = warehouse_frame
-        warehouse_frame.grid(row=3, column=0, sticky='ew', pady=(0, 8))
+        warehouse_frame.grid(row=3, column=1, sticky='ew', pady=(0, 8))
         warehouse_frame.columnconfigure(3, weight=1)
         self.warehouse_calibrate_button = ttk.Button(
             warehouse_frame, text='仓库区域标定', command=self.open_warehouse_calibration)
@@ -381,12 +386,12 @@ class TaskManager:
         self._update_scan_hint()
 
         actions = ttk.Frame(outer)
-        actions.grid(row=5, column=0, sticky='ew', pady=(0, 6))
+        actions.grid(row=5, column=1, sticky='ew', pady=(0, 6))
         self.smart_button = ttk.Checkbutton(actions, text='智能匹配', variable=self.smart_match_var)
         self.smart_button.grid(row=0, column=0, padx=(0, 12))
 
         bottom = ttk.Frame(outer)
-        bottom.grid(row=6, column=0, sticky='ew')
+        bottom.grid(row=6, column=1, sticky='ew')
         bottom.columnconfigure(0, weight=1)
         status_bg = ttk.Style(self.root).lookup('TFrame', 'background') or self.root.cget('bg')
         self.status_label = tk.Label(
@@ -404,8 +409,36 @@ class TaskManager:
         self.check_initialized()
         self.root.update_idletasks()
         fitted_height = min(self.root.winfo_reqheight(), self.root.winfo_screenheight() - 90)
-        self.root.geometry(f'880x{fitted_height}')
-        self.root.minsize(760, fitted_height)
+        fitted_width = MAIN_CONTENT_WIDTH + (MASCOT_WIDTH + 24 if self._mascot_image is not None else 0)
+        self.root.geometry(f'{fitted_width}x{fitted_height}')
+        self.root.minsize(fitted_width - 120, fitted_height)
+        self._fit_mascot()
+
+    def _build_mascot(self, outer):
+        self._mascot_image = None
+        self._mascot_photo = None
+        self.mascot_frame = ttk.Frame(outer, width=MASCOT_WIDTH)
+        self.mascot_label = tk.Label(self.mascot_frame, bd=0, highlightthickness=0)
+        try:
+            self._mascot_image = calibration.Image.open(MASCOT_PATH).convert('RGBA')
+        except OSError:
+            return
+        self.mascot_frame.grid(row=0, column=0, rowspan=7, sticky='nsw', padx=(0, 12))
+        self.mascot_frame.grid_propagate(False)
+        self.mascot_label.pack(expand=True)
+        self.mascot_frame.bind('<Configure>', self._fit_mascot)
+
+    def _fit_mascot(self, _event=None):
+        if self._mascot_image is None:
+            return
+        height = max(self.mascot_frame.winfo_height(), 1)
+        image = self._mascot_image.copy()
+        image.thumbnail((MASCOT_WIDTH, height), calibration.Image.Resampling.LANCZOS)
+        photo = calibration.ImageTk.PhotoImage(image)
+        if self._mascot_photo is not None and photo.width() == self._mascot_photo.width() and photo.height() == self._mascot_photo.height():
+            return
+        self._mascot_photo = photo
+        self.mascot_label.configure(image=photo, bg=self.root.cget('bg'))
 
     def _fit_status_wrap(self, event):
         wraplength = max(event.width - 8, 200)
