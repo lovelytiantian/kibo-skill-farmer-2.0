@@ -261,8 +261,8 @@ class ChallengeFlowTests(unittest.TestCase):
         game = object.__new__(Game)
         game.ensure_ready = Mock()
         game.hwnd = 123
-        game.size = (40, 30)
-        game.regions = {'challenge_retry': (5, 6, 25, 20)}
+        game.size = (200, 160)
+        game.regions = {'challenge_retry': (50, 40, 70, 54)}
         game.image_match_confidence = 0.73
         game.debug = False
         game.ocr_poll_interval = 0.1
@@ -274,7 +274,36 @@ class ChallengeFlowTests(unittest.TestCase):
 
         self.assertEqual(match, (1, 2, 3, 4))
         open_image.assert_called_once_with(select_pets.IMAGE_ASSET_DIR / '重新挑战本间.png')
-        locate.assert_called_once_with(template, screenshot.crop((5, 6, 25, 20)), confidence=0.73)
+        locate.assert_called_once_with(
+            template, screenshot.crop((34, 24, 86, 70)), confidence=0.73,
+        )
+
+    def test_image_search_crop_leaves_room_when_template_fills_region(self):
+        screenshot = Image.new('RGB', (1920, 1080))
+        crop = select_pets.image_search_crop(screenshot, (901, 711, 1115, 756), (216, 45))
+
+        self.assertEqual(crop.size, (248, 77))
+        self.assertGreaterEqual(crop.size[0], 216)
+        self.assertGreaterEqual(crop.size[1], 45)
+
+    @patch('select_pets.calibration.capture_visible_client')
+    def test_retry_button_matches_when_template_is_offset_from_region(self, capture):
+        game = object.__new__(Game)
+        game.ensure_ready = Mock()
+        game.hwnd = 123
+        game.size = (1920, 1080)
+        game.regions = {'challenge_retry': (901, 711, 1115, 756)}
+        game.image_match_confidence = 0.8
+        game.debug = False
+        game.ocr_poll_interval = 0.1
+        template = Image.open(select_pets.IMAGE_ASSET_DIR / '重新挑战本间.png').convert('RGB')
+        screenshot = Image.new('RGB', game.size, (48, 62, 94))
+        screenshot.paste(template, (896, 710))
+        capture.return_value = screenshot
+
+        match = game.wait_for_image('challenge_retry', '重新挑战本间.png', timeout=1)
+
+        self.assertIsNotNone(match)
 
     @patch('select_pets.time.sleep')
     @patch('select_pets.time.monotonic', side_effect=(0, 0, 2))

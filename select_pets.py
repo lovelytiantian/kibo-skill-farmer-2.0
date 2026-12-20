@@ -31,6 +31,7 @@ DEFAULT_PAGE_TURN_INTERVAL = 0.1
 DEFAULT_PET_SCROLL_DURATION = 0.5
 DEFAULT_IMAGE_MATCH_CONFIDENCE = 0.8
 IMAGE_ASSET_DIR = user_data.RESOURCE_DIR / 'src'
+IMAGE_SEARCH_PADDING = 16
 EMPTY_SLOT_TEMPLATE = '没有装备奇波.png'
 EMPTY_SLOT_TEMPLATE_WIDTH = 1920
 
@@ -39,11 +40,11 @@ class ImageMatchTimeoutError(RuntimeError):
     """Raised when a reference image is not found before the matching timeout."""
 
 
-def image_search_crop(screenshot, region, template_size):
-    """Expand a calibrated label crop around its center to fit a full button template."""
+def image_search_crop(screenshot, region, template_size, padding=IMAGE_SEARCH_PADDING):
+    """Expand a calibrated crop so a full template can slide inside the search area."""
     left, top, right, bottom = region
-    width = min(screenshot.width, max(right - left, template_size[0]))
-    height = min(screenshot.height, max(bottom - top, template_size[1]))
+    width = min(screenshot.width, max(right - left, template_size[0]) + padding * 2)
+    height = min(screenshot.height, max(bottom - top, template_size[1]) + padding * 2)
     center_x, center_y = (left + right) // 2, (top + bottom) // 2
     x0 = max(0, min(screenshot.width - width, center_x - width // 2))
     y0 = max(0, min(screenshot.height - height, center_y - height // 2))
