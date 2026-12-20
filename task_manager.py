@@ -235,6 +235,7 @@ class TaskManager:
         self.sort_var = tk.StringVar(value='图鉴顺序')
         self.descending_var = tk.BooleanVar(value=False)
         self.hide_completed_var = tk.BooleanVar(value=False)
+        self.hide_unowned_var = tk.BooleanVar(value=False)
         self.status_var = tk.StringVar(value='就绪')
         self.smart_match_var = tk.BooleanVar(value=False)
         self.settings = self.load_settings()
@@ -345,10 +346,9 @@ class TaskManager:
 
         controls = ttk.Frame(list_frame)
         controls.grid(row=0, column=0, columnspan=2, sticky='ew', pady=(0, 6))
-        controls.columnconfigure(1, weight=1)
         ttk.Label(controls, text='搜索').grid(row=0, column=0, padx=(0, 6))
-        search = ttk.Entry(controls, textvariable=self.search_var, width=16)
-        search.grid(row=0, column=1, sticky='ew', padx=(0, 6))
+        self.search_entry = ttk.Entry(controls, textvariable=self.search_var, width=10)
+        self.search_entry.grid(row=0, column=1, padx=(0, 6))
         self.search_var.trace_add('write', lambda *_args: self.refresh_tasks())
         ttk.Label(controls, text='排序').grid(row=0, column=2, padx=(0, 6))
         sort_combo = ttk.Combobox(controls, textvariable=self.sort_var, state='readonly',
@@ -359,9 +359,13 @@ class TaskManager:
             controls, text='隐藏完成', variable=self.hide_completed_var,
             command=self.refresh_tasks)
         self.hide_completed_check.grid(row=0, column=4, padx=(0, 4))
+        self.hide_unowned_check = ttk.Checkbutton(
+            controls, text='隐藏未拥有', variable=self.hide_unowned_var,
+            command=self.refresh_tasks)
+        self.hide_unowned_check.grid(row=0, column=5, padx=(0, 4))
         self.descending_check = ttk.Checkbutton(controls, text='降序', variable=self.descending_var,
                                                 command=self.refresh_tasks)
-        self.descending_check.grid(row=0, column=5)
+        self.descending_check.grid(row=0, column=6)
 
         self.tree = ttk.Treeview(list_frame, columns=('name', 'number', 'status', 'position', 'count'),
                                  show='headings',
@@ -2048,6 +2052,12 @@ class TaskManager:
             names = [name for name in names if _matches_search(name, search)]
         if self.hide_completed_var.get():
             names = [name for name in names if self.progress.get(name, 0) < select_pets.GOAL]
+        if self.hide_unowned_var.get():
+            names = [
+                name for name in names
+                if _task_status(name, _record_location(indexed_by_name.get(name)), catalog_unlocked)
+                == pet_store.STATUS_OWNED
+            ]
         if self.sort_var.get() == '宠物名称':
             names.sort(reverse=self.descending_var.get())
         elif self.sort_var.get() == '任务进度':

@@ -236,6 +236,32 @@ class CatalogUiTests(unittest.TestCase):
         self.assertEqual(stored['小芽狐']['status'], '未拥有')
         self.assertNotIn('page', stored['小芽狐'])
 
+    def test_hide_unowned_keeps_only_owned_rows(self):
+        pet_store.commit_scan(self.path, {'title': 'Test', 'client_width': 1920, 'client_height': 1080}, [
+            {'name': '小芽狐', 'id': 'a', 'page': 1, 'row': 1, 'column': 1,
+             'viewport': 'top', 'scan_order': 0},
+        ])
+        data = pet_store.load_pet_data(self.path)
+        data['catalog_unlocked'] = {'糖啾啾': False}
+        pet_store.save_pet_data(self.path, data)
+        self.manager.refresh_tasks()
+        self.assertEqual(int(self.manager.search_entry.cget('width')), 10)
+        self.assertEqual(self.manager.hide_unowned_check.cget('text'), '隐藏未拥有')
+        self.manager.hide_unowned_var.set(True)
+        self.manager.refresh_tasks()
+        names = [self.manager._slot_names[iid] for iid in self.manager.tree.get_children()]
+        statuses = {self.manager.tree.item(iid, 'values')[2] for iid in self.manager.tree.get_children()}
+        self.assertEqual(names, ['小芽狐'])
+        self.assertEqual(statuses, {'已拥有'})
+        self.manager.search_var.set('小芽')
+        self.manager.refresh_tasks()
+        names = [self.manager._slot_names[iid] for iid in self.manager.tree.get_children()]
+        self.assertEqual(names, ['小芽狐'])
+        self.manager.hide_unowned_var.set(False)
+        self.manager.search_var.set('')
+        self.manager.refresh_tasks()
+        self.assertEqual(len(self.manager.tree.get_children()), 214)
+
     def test_search_matches_catalog_number(self):
         self.manager.search_var.set('011A')
         self.manager.refresh_tasks()
