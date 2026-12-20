@@ -17,6 +17,7 @@ import pyautogui as pag
 import numpy as np
 from PIL import Image, ImageOps
 
+import log_retention
 import ocr_region_check as calibration
 import user_data
 from migration import initialize_user_data
@@ -92,6 +93,12 @@ NAME = re.compile(r'[\u3400-\u9fff·・]+')
 PROGRESS_PATH = user_data.PET_DATA_PATH
 _OCR_ENGINE = None
 DEBUG_LOG_PATH = user_data.CHALLENGE_LOG
+
+
+def configure_run(run_dir):
+    global DEBUG_LOG_PATH
+    DEBUG_LOG_PATH = Path(run_dir) / log_retention.log_name('challenge')
+    return DEBUG_LOG_PATH
 # Name strips are only ~16-19 px tall, so exact catalog hits can score below the
 # user threshold. Unique catalog corrections use the same floor.
 CATALOG_NAME_FLOOR = 0.70
@@ -943,12 +950,14 @@ def main():
     for key, default in DEFAULT_CHALLENGE_DELAYS.items():
         parser.add_argument('--' + key.replace('_', '-'), type=float, default=default)
     parser.add_argument('--esc-retry-count', type=int, default=DEFAULT_ESC_RETRY_COUNT)
+    parser.add_argument('--run-dir', type=Path)
     args = parser.parse_args()
     try:
         initialize_user_data()
+        configure_run(log_retention.resolve_run_dir('challenge', args.run_dir))
         DEBUG_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
         logging.basicConfig(
-            filename=DEBUG_LOG_PATH, filemode='a', level=logging.INFO,
+            filename=DEBUG_LOG_PATH, filemode='w', level=logging.INFO,
             format='%(asctime)s %(levelname)s %(message)s', encoding='utf-8',
             force=True,
         )

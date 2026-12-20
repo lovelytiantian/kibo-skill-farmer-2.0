@@ -74,7 +74,7 @@ py -3.11 -m venv .build-env
 
 <p><span style="color:#d00000;font-size:20px">Esc 后老认不到重试按钮，就改 Esc 重试间隔和最大尝试次数</span>：<span style="color:#111111;font-size:14px">次数用尽仍没认出重试按钮时，任务停止且不记本轮进度。界面图片匹配置信度控制重试按钮、编队确认和返回主页按钮的图片匹配，默认 0.8，范围 0 到 1。图片模板在程序目录的 src 里，缺图或截错都会匹配失败。</span></p>
 
-<p><span style="color:#d00000;font-size:20px">识别日志太多或太少，就开关 debug</span>：<span style="color:#111111;font-size:14px">debug 默认开启，日志和裁剪图写到用户目录的 ocr_debug。关掉后不再生成这些文件。查识别问题时再打开。</span></p>
+<p><span style="color:#d00000;font-size:20px">识别日志太多或太少，就开关 debug</span>：<span style="color:#111111;font-size:14px">debug 默认开启。仓库扫描、图鉴扫描和开始脚本各自只保留最近 3 次运行日志；debug 打开时，这 3 次对应的裁剪图也一起保留，更早的整次记录会删掉。关掉 debug 后不再生成裁剪图，文本日志仍会写。查识别问题时再打开。</span></p>
 
 ## <span style="color:#d00000;font-size:26px">8. 出问题先按这几条查</span>：<span style="color:#111111;font-size:16px">常见失败原因</span>
 
@@ -86,7 +86,7 @@ py -3.11 -m venv .build-env
 
 ## <span style="color:#d00000;font-size:26px">9. 数据都在用户目录里</span>：<span style="color:#111111;font-size:16px">备份、恢复和多开</span>
 
-<p><span style="color:#d00000;font-size:20px">要找存档，就在资源管理器打开 %LOCALAPPDATA%\KiboSkillFarmer</span>：<span style="color:#111111;font-size:14px">pet_data.json 按图鉴任务保存名称、编号、进度、解锁状态和仓库位置。settings.json 保存界面设置。config.yaml 保存 OCR 配置。ocr_debug/regions.json 保存仓库标定，ocr_debug/catalog_regions.json 保存图鉴标定。日志和截图也在 ocr_debug。图片模板仍从程序目录的 src 读取。</span></p>
+<p><span style="color:#d00000;font-size:20px">要找存档，就在资源管理器打开 %LOCALAPPDATA%\KiboSkillFarmer</span>：<span style="color:#111111;font-size:14px">pet_data.json 按图鉴任务保存名称、编号、进度、解锁状态和仓库位置。settings.json 保存界面设置。config.yaml 保存 OCR 配置。ocr_debug/regions.json 保存仓库标定，ocr_debug/catalog_regions.json 保存图鉴标定。运行日志和截图在 ocr_debug/runs 里，按仓库扫描、图鉴扫描、开始脚本分开，每类只留最近 3 次。图片模板仍从程序目录的 src 读取。</span></p>
 
 <p><span style="color:#d00000;font-size:20px">第一次启动时，旧的任务数据和旧设置不会被带过来</span>：<span style="color:#111111;font-size:14px">如果程序目录里还有 config.yaml 或 ocr_debug/regions.json，会先备份到用户目录的 backups/legacy-*，再复制缺少的文件。任务列表和界面设置从当前默认值开始。已经生成的新图鉴数据不会因为重启被清零。</span></p>
 

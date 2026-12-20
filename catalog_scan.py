@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageOps
 
+import log_retention
 import ocr_region_check as calibration
 import select_pets
 import user_data
@@ -28,6 +29,12 @@ from pet_store import PET_DATA_PATH, apply_catalog_entry
 
 LOGGER = logging.getLogger('catalog_scan')
 LOG_PATH = user_data.CATALOG_SCAN_LOG
+
+
+def configure_run(run_dir):
+    global LOG_PATH
+    LOG_PATH = Path(run_dir) / log_retention.log_name('catalog')
+    return LOG_PATH
 DEFAULT_PAGES = 12
 PAGE_LIMIT = 20
 DEFAULT_RECOGNITION_DELAY = 2.0
@@ -361,15 +368,21 @@ def main():
     parser.add_argument('--scan-id', type=uuid.UUID)
     parser.add_argument('--max-pages', type=int, default=DEFAULT_PAGES)
     parser.add_argument('--debug', action='store_true')
+    parser.add_argument('--run-dir', type=Path)
     args = parser.parse_args()
     try:
         initialize_user_data()
     except (OSError, ValueError) as error:
         print(f'无法迁移用户数据：{error}', file=sys.stderr)
         return 1
+    try:
+        configure_run(log_retention.resolve_run_dir('catalog', args.run_dir))
+    except (OSError, ValueError) as error:
+        print(f'无法准备运行日志：{error}', file=sys.stderr)
+        return 1
     LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(
-        filename=LOG_PATH, filemode='w', level=logging.INFO,
+        filename=LOG_PATH, filemode='a', level=logging.INFO,
         format='%(asctime)s %(levelname)s %(message)s', encoding='utf-8',
         force=True,
     )

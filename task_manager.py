@@ -8,6 +8,7 @@ import math
 import os
 import queue
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -21,6 +22,7 @@ import select_pets
 import ocr_config
 import ocr_region_check as calibration
 import catalog_scan
+import log_retention
 import pet_initializer
 import pet_store
 import user_data
@@ -200,6 +202,7 @@ class TaskManager:
         self.loaded_ok = False
         self.processes: list[tuple[int, str]] = []
         self.process: subprocess.Popen | None = None
+        self.current_log_path: Path | None = None
         self._stop_hotkey_was_pressed = False
         self._stop_requested = False
         self._forced_stop_requested = False
@@ -1139,6 +1142,7 @@ class TaskManager:
         if selected is None:
             messagebox.showwarning('未选择游戏', '请先选择游戏窗口。', parent=self.root)
             return
+        run_dir = None
         try:
             title, size, regions = select_pets.load_config(calibration.CONFIG_PATH)
             if title != selected[1]:
@@ -1148,9 +1152,9 @@ class TaskManager:
                 self._set_status('请先点击「仓库区域标定」补全选区后再扫描。', is_error=True)
                 return
             self.messages = queue.Queue()
+            run_dir = self._begin_run('warehouse')
             if self.settings['debug']:
-                INITIALIZATION_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
-                with INITIALIZATION_LOG_PATH.open('a', encoding='utf-8') as log:
+                with (run_dir / log_retention.log_name('warehouse')).open('a', encoding='utf-8') as log:
                     log.write(f'\n===== GUI 启动初始化 {__import__("datetime").datetime.now().isoformat()} =====\n')
                     log.write(f'window={selected[1]!r} size={size!r} python={sys.executable!r}\n')
                     log.flush()
@@ -1162,7 +1166,7 @@ class TaskManager:
                        '--pet-scroll-duration', str(self.settings['pet_scroll_duration']),
                        '--recognition-delay', str(self.settings['recognition_delay']),
                        '--window-activation-delay', str(self.settings['window_activation_delay']),
-                       '--window-title', selected[1]]
+                       '--window-title', selected[1], '--run-dir', str(run_dir)]
             if self.settings['debug']:
                 command.append('--debug')
             self.process = subprocess.Popen(
@@ -1172,14 +1176,15 @@ class TaskManager:
                 text=True, encoding='utf-8', errors='replace', bufsize=1,
                 creationflags=subprocess.CREATE_NO_WINDOW)
         except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+            self._discard_run(run_dir)
             messagebox.showerror('初始化无法启动', str(error), parent=self.root)
             return
         self.scan_id = scan_id
-        self.initialization_log_path = INITIALIZATION_LOG_PATH if self.settings['debug'] else None
+        self.initialization_log_path = self.current_log_path if self.settings['debug'] else None
         self.is_initializing = True
         self._stop_requested = False
         self._forced_stop_requested = False
-        self._set_running(True, f'初始化运行中… 日志：{INITIALIZATION_LOG_PATH.name}')
+        self._set_running(True, f'初始化运行中… 日志：{self.current_log_path}')
         threading.Thread(target=self.read_output, args=(self.process,), daemon=True).start()
 
     def open_warehouse_calibration(self):
@@ -1265,6 +1270,7 @@ class TaskManager:
         if selected is None:
             messagebox.showwarning('未选择游戏', '请先选择游戏窗口。', parent=self.root)
             return
+        run_dir = None
         try:
             title, size, regions = catalog_scan.load_catalog_config(user_data.CATALOG_REGIONS_PATH)
             if title != selected[1]:
@@ -1274,8 +1280,7 @@ class TaskManager:
                 self._set_status('请先点击「图鉴区域标定」补全选区后再扫描。', is_error=True)
                 return
             self.messages = queue.Queue()
-            if self.settings['debug']:
-                user_data.CATALOG_SCAN_LOG.parent.mkdir(parents=True, exist_ok=True)
+            run_dir = self._begin_run('catalog')
             scan_id = uuid.uuid4()
             command = [
                 sys.executable, str(Path(catalog_scan.__file__)),
@@ -1287,6 +1292,7 @@ class TaskManager:
                 '--detect-retries', str(self.settings['catalog_detect_retries']),
                 '--window-activation-delay', str(self.settings['window_activation_delay']),
                 '--window-title', selected[1],
+                '--run-dir', str(run_dir),
             ]
             if self.settings['debug']:
                 command.append('--debug')
@@ -1297,6 +1303,7 @@ class TaskManager:
                 text=True, encoding='utf-8', errors='replace', bufsize=1,
                 creationflags=subprocess.CREATE_NO_WINDOW)
         except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+            self._discard_run(run_dir)
             messagebox.showerror('图鉴扫描无法启动', str(error), parent=self.root)
             return
         self.scan_id = scan_id
@@ -1304,7 +1311,7 @@ class TaskManager:
         self.is_catalog_scan = True
         self._stop_requested = False
         self._forced_stop_requested = False
-        self._set_running(True, '图鉴扫描运行中… 请先打开图鉴总览第一页。')
+        self._set_running(True, f'图鉴扫描运行中… 日志：{self.current_log_path}')
         threading.Thread(target=self.read_output, args=(self.process,), daemon=True).start()
 
     def _update_scan_hint(self):
@@ -1316,9 +1323,24 @@ class TaskManager:
         if hasattr(self, 'status_label'):
             self.status_label.configure(foreground='#c62828' if is_error else self._status_fg)
 
+    def _begin_run(self, kind):
+        run_dir = log_retention.begin_run(kind)
+        self.current_run_dir = run_dir
+        self.current_log_path = run_dir / log_retention.log_name(kind)
+        return run_dir
+
+    def _discard_run(self, run_dir):
+        if run_dir is not None:
+            shutil.rmtree(run_dir, ignore_errors=True)
+        if getattr(self, 'current_run_dir', None) == run_dir:
+            self.current_run_dir = None
+            self.current_log_path = None
+
     def _format_failure_status(self, is_initializing, exit_code, last_line):
         prefix = '初始化失败' if is_initializing else '任务失败'
-        log_hint = INITIALIZATION_LOG_PATH if is_initializing else user_data.CHALLENGE_LOG
+        log_hint = self.current_log_path or (
+            INITIALIZATION_LOG_PATH if is_initializing else user_data.CHALLENGE_LOG
+        )
         detail = (last_line or '').strip()
         if detail.startswith('['):
             return f'{prefix}（退出码 {exit_code}）{detail}（日志：{log_hint}）'
@@ -2011,20 +2033,24 @@ class TaskManager:
             command.extend(('--target', name))
         if self.settings['debug']:
             command.append('--debug')
+        run_dir = None
         try:
+            run_dir = self._begin_run('challenge')
+            command.extend(('--run-dir', str(run_dir)))
             self.process = subprocess.Popen(command, cwd=str(RUNNER_PATH.parent),
                                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                             text=True, encoding='utf-8', errors='replace',
                                             bufsize=1,
                                             env={**os.environ, 'PYTHONUTF8': '1', 'PYTHONIOENCODING': 'utf-8'},
                                             creationflags=subprocess.CREATE_NO_WINDOW)
-        except OSError as error:
+        except (OSError, ValueError) as error:
+            self._discard_run(run_dir)
             messagebox.showerror('启动失败', str(error), parent=self.root)
             self.process = None
             return
         self._stop_requested = False
         self._forced_stop_requested = False
-        self._set_running(True, '任务运行中…')
+        self._set_running(True, f'任务运行中… 日志：{self.current_log_path}')
         threading.Thread(target=self.read_output, args=(self.process,), daemon=True).start()
 
     def read_output(self, process):

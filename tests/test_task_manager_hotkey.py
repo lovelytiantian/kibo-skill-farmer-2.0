@@ -98,30 +98,39 @@ class TaskManagerHotkeyTests(unittest.TestCase):
 
     def test_starting_scan_does_not_reset_progress(self):
         manager = self.initialization_manager()
-        with (
-            patch.object(task_manager.select_pets, 'load_config',
-                         return_value=('Test game', (1920, 1080), self.warehouse_regions())),
-            patch.object(task_manager.pet_store, 'save_progress') as save_progress,
-            patch.object(task_manager.subprocess, 'Popen') as launch,
-            patch.object(task_manager.threading, 'Thread'),
-        ):
-            manager.initialize()
+        with tempfile.TemporaryDirectory() as directory:
+            run_dir = Path(directory) / 'run'
+            run_dir.mkdir()
+            with (
+                patch.object(task_manager.select_pets, 'load_config',
+                             return_value=('Test game', (1920, 1080), self.warehouse_regions())),
+                patch.object(task_manager.pet_store, 'save_progress') as save_progress,
+                patch.object(task_manager.log_retention, 'begin_run', return_value=run_dir),
+                patch.object(task_manager.subprocess, 'Popen') as launch,
+                patch.object(task_manager.threading, 'Thread'),
+            ):
+                manager.initialize()
 
-        launch.assert_called_once()
-        self.assertIn(str(task_manager.user_data.REGIONS_PATH), launch.call_args.args[0])
-        self.assertEqual(manager.progress, {'旧奇波': 50})
-        save_progress.assert_not_called()
+            launch.assert_called_once()
+            self.assertIn(str(task_manager.user_data.REGIONS_PATH), launch.call_args.args[0])
+            self.assertIn(str(run_dir), launch.call_args.args[0])
+            self.assertEqual(manager.progress, {'旧奇波': 50})
+            save_progress.assert_not_called()
 
     def test_initialize_keeps_progress_when_launch_fails(self):
         manager = self.initialization_manager()
 
-        with (
-            patch.object(task_manager.select_pets, 'load_config',
-                         return_value=('Test game', (1920, 1080), self.warehouse_regions())),
-            patch.object(task_manager.subprocess, 'Popen', side_effect=OSError('启动被拒绝')),
-            patch.object(task_manager.messagebox, 'showerror') as showerror,
-        ):
-            manager.initialize()
+        with tempfile.TemporaryDirectory() as directory:
+            run_dir = Path(directory) / 'run'
+            run_dir.mkdir()
+            with (
+                patch.object(task_manager.select_pets, 'load_config',
+                             return_value=('Test game', (1920, 1080), self.warehouse_regions())),
+                patch.object(task_manager.log_retention, 'begin_run', return_value=run_dir),
+                patch.object(task_manager.subprocess, 'Popen', side_effect=OSError('启动被拒绝')),
+                patch.object(task_manager.messagebox, 'showerror') as showerror,
+            ):
+                manager.initialize()
 
         self.assertEqual(manager.progress, {'旧奇波': 50})
         showerror.assert_called_once()

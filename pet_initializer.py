@@ -16,6 +16,7 @@ from pathlib import Path
 import pydirectinput as pyinput
 from PIL import Image, ImageOps
 
+import log_retention
 import ocr_region_check as calibration
 from migration import initialize_user_data
 from ocr_config import DEFAULT_PET_NAME_CONFIDENCE, load_pet_name_confidence
@@ -27,6 +28,12 @@ from user_data import INITIALIZATION_LOG, PET_DATA_PATH
 INDEX_PATH = PET_DATA_PATH
 LOG_PATH = INITIALIZATION_LOG
 LOGGER = logging.getLogger('pet_initializer')
+
+
+def configure_run(run_dir):
+    global LOG_PATH
+    LOG_PATH = Path(run_dir) / log_retention.log_name('warehouse')
+    return LOG_PATH
 PAGE_LIMIT = 200
 DEFAULT_PAGES = 20
 DEFAULT_RECOGNITION_DELAY = 0.8
@@ -312,15 +319,21 @@ def main():
     parser.add_argument('--scan-id', type=uuid.UUID)
     parser.add_argument('--max-pages', type=int, default=DEFAULT_PAGES)
     parser.add_argument('--debug', action='store_true')
+    parser.add_argument('--run-dir', type=Path)
     args = parser.parse_args()
     try:
         initialize_user_data()
     except (OSError, ValueError) as error:
         print(f'无法迁移用户数据：{error}', file=sys.stderr)
         return 1
+    try:
+        configure_run(log_retention.resolve_run_dir('warehouse', args.run_dir))
+    except (OSError, ValueError) as error:
+        print(f'无法准备运行日志：{error}', file=sys.stderr)
+        return 1
     LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(
-        filename=LOG_PATH, filemode='w', level=logging.INFO,
+        filename=LOG_PATH, filemode='a', level=logging.INFO,
         format='%(asctime)s %(levelname)s %(message)s', encoding='utf-8',
         force=True,
     )

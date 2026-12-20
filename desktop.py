@@ -4,6 +4,7 @@ import tkinter as tk
 from tkinter import messagebox
 
 from migration import initialize_user_data
+import log_retention
 import ocr_region_check as calibration
 import pet_store
 import user_data
@@ -20,6 +21,7 @@ def prepare_profiles(root, directory=user_data.USER_DIR):
     path = directory / 'pet_data.json'
     pet_store.initialize_catalog(path)
     pet_store.cleanup_drafts(path)
+    log_retention.prepare(debug)
 
 
 def main():
