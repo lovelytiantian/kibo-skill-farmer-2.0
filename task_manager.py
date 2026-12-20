@@ -235,7 +235,7 @@ class TaskManager:
         outer.rowconfigure(2, weight=1)
         self._build_mascot(outer)
 
-        # 自上而下按玩家的操作顺序排列：选窗口 -> 图鉴标定 -> 任务列表 -> 仓库标定 -> 手动编辑 -> 开始任务。
+        # 自上而下按玩家的操作顺序排列：选窗口 -> 图鉴标定 -> 任务列表 -> 仓库标定 -> 手动编辑 -> 脚本运行。
         section_font = tkfont.nametofont('TkDefaultFont').copy()
         section_font.configure(weight='bold')
         self._section_title_font = section_font
@@ -385,10 +385,18 @@ class TaskManager:
             row=1, column=0, columnspan=4, sticky='w', pady=(4, 0))
         self._update_scan_hint()
 
-        actions = ttk.Frame(outer)
-        actions.grid(row=5, column=1, sticky='ew', pady=(0, 6))
-        self.smart_button = ttk.Checkbutton(actions, text='智能匹配', variable=self.smart_match_var)
-        self.smart_button.grid(row=0, column=0, padx=(0, 12))
+        script_frame = ttk.LabelFrame(outer, text='5. 脚本运行', padding=(10, 6),
+                                      style='MainSection.TLabelframe')
+        self.script_frame = script_frame
+        script_frame.grid(row=5, column=1, sticky='ew', pady=(0, 8))
+        script_frame.columnconfigure(2, weight=1)
+        self.start_button = ttk.Button(script_frame, text='开始脚本', command=self.start_task)
+        self.start_button.grid(row=0, column=0, padx=(0, 6))
+        self.start_button.configure(state='disabled')
+        self.exit_button = ttk.Button(script_frame, text='停止脚本', command=self.stop_task, state='disabled')
+        self.exit_button.grid(row=0, column=1, padx=6)
+        self.smart_button = ttk.Checkbutton(script_frame, text='智能匹配', variable=self.smart_match_var)
+        self.smart_button.grid(row=0, column=3, sticky='e')
 
         bottom = ttk.Frame(outer)
         bottom.grid(row=6, column=1, sticky='ew')
@@ -400,11 +408,6 @@ class TaskManager:
         self._status_fg = self.status_label.cget('foreground')
         self.status_label.grid(row=0, column=0, sticky='ew')
         self.status_label.bind('<Configure>', self._fit_status_wrap)
-        self.start_button = ttk.Button(bottom, text='开始任务', command=self.start_task)
-        self.start_button.grid(row=0, column=1, padx=(8, 0), sticky='n')
-        self.start_button.configure(state='disabled')
-        self.exit_button = ttk.Button(bottom, text='退出任务', command=self.stop_task, state='disabled')
-        self.exit_button.grid(row=0, column=2, padx=(8, 0), sticky='n')
         self.set_sort(self.sort_var.get())
         self.check_initialized()
         self.root.update_idletasks()
@@ -2119,7 +2122,7 @@ class TaskManager:
         if not self.process or self.process.poll() is not None:
             self.exit_button.configure(state='disabled')
             return
-        if messagebox.askyesno('退出任务', '确定停止当前自动操作吗？', parent=self.root):
+        if messagebox.askyesno('停止脚本', '确定停止当前自动操作吗？', parent=self.root):
             self._terminate_current_script(forced=False)
 
     def _terminate_current_script(self, forced):
@@ -2155,7 +2158,7 @@ class TaskManager:
 
     def close(self):
         if self.process and self.process.poll() is None:
-            messagebox.showwarning('任务运行中', '请先点击「退出任务」停止运行，再关闭窗口。', parent=self.root)
+            messagebox.showwarning('脚本运行中', '请先点击「停止脚本」停止运行，再关闭窗口。', parent=self.root)
             return
         self.root.destroy()
 

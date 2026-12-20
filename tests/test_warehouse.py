@@ -158,8 +158,15 @@ class WarehouseTests(unittest.TestCase):
         manager.root.update()
         y = lambda widget: widget.winfo_rooty()
         order = [manager.window_combo, manager.catalog_calibrate_button, manager.tree,
-                 manager.warehouse_calibrate_button, manager.create_frame, manager.start_button]
+                 manager.warehouse_calibrate_button, manager.create_frame, manager.script_frame,
+                 manager.start_button]
         self.assertEqual([y(w) for w in order], sorted(y(w) for w in order))
+        self.assertEqual(manager.script_frame.cget('text'), '5. 脚本运行')
+        self.assertEqual(manager.start_button.cget('text'), '开始脚本')
+        self.assertEqual(manager.exit_button.cget('text'), '停止脚本')
+        self.assertLess(abs(manager.start_button.winfo_rooty() - manager.smart_button.winfo_rooty()), 8)
+        self.assertLess(manager.start_button.winfo_rootx(), manager.exit_button.winfo_rootx())
+        self.assertLess(manager.exit_button.winfo_rootx(), manager.smart_button.winfo_rootx())
         self.assertLess(manager.mascot_label.winfo_rootx(), manager.window_combo.winfo_rootx())
         self.assertTrue(manager.mascot_label.cget('image'))
         self.assertEqual(manager.game_frame.cget('text'), '1. 游戏进程/窗口选择')
@@ -168,7 +175,8 @@ class WarehouseTests(unittest.TestCase):
         self.assertEqual(manager.warehouse_frame.cget('text'), '4. 仓库标定与数据扫描')
         title_font = ttk.Style(manager.root).lookup('MainSection.TLabelframe.Label', 'font')
         self.assertEqual(tkfont.Font(root=manager.root, font=title_font).cget('weight'), 'bold')
-        for frame in (manager.game_frame, manager.catalog_frame, manager.list_frame, manager.warehouse_frame):
+        for frame in (manager.game_frame, manager.catalog_frame, manager.list_frame,
+                      manager.warehouse_frame, manager.script_frame):
             self.assertEqual(str(frame.cget('style')), 'MainSection.TLabelframe')
         self.assertEqual(manager.catalog_calibrate_button.cget('text'), '图鉴区域标定')
         self.assertEqual(manager.catalog_scan_settings_button.cget('text'), '图鉴数据扫描设置')
