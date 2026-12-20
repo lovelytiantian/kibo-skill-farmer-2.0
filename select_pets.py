@@ -21,6 +21,7 @@ import ocr_region_check as calibration
 import user_data
 from migration import initialize_user_data
 from ocr_config import DEFAULT_PET_NAME_CONFIDENCE, create_cnocr_engine
+from pet_catalog import TASK_IDS
 from pet_store import (COLUMNS, GOAL, load_index, load_pet_data, load_progress,
                        normalize, save_pet_data, save_progress)
 
@@ -91,6 +92,13 @@ NAME = re.compile(r'[\u3400-\u9fff·・]+')
 PROGRESS_PATH = user_data.PET_DATA_PATH
 _OCR_ENGINE = None
 DEBUG_LOG_PATH = user_data.CHALLENGE_LOG
+# Name strips are only ~16-19 px tall, so exact catalog hits can score below the
+# user threshold. Unique catalog corrections use the same floor.
+CATALOG_NAME_FLOOR = 0.70
+PREFIX_CATALOG_NAMES = frozenset(
+    name for name in TASK_IDS
+    if any(other != name and other.startswith(name) for other in TASK_IDS)
+)
 
 # Timing is controlled by the challenge and pet selection flows.
 pyinput.PAUSE = None
@@ -172,6 +180,171 @@ def read_pets(image, box, ocr_engine=None, rows=4, *, on_label=None):
     return sorted(pets, key=lambda pet: (pet.point[1], pet.point[0])), chinese_seen
 
 
+def clean_pet_name(text):
+    """Keep catalog characters and strip OCR junk such as 「」 or 星彩 prefixes."""
+    text = re.sub(r'[‐‑‒–—−-]', '·', ''.join((text or '').split()))
+    text = ''.join(char for char in text if CHINESE.fullmatch(char) or char in '·・')
+    return normalize(text)
+
+
+def _edit_distance(first, second):
+    if first == second:
+        return 0
+    if abs(len(first) - len(second)) > 1:
+        return 99
+    previous = list(range(len(second) + 1))
+    for index, left in enumerate(first, 1):
+        current = [index]
+        for column, right in enumerate(second, 1):
+            current.append(min(current[column - 1] + 1, previous[column] + 1,
+                               previous[column - 1] + (left != right)))
+        previous = current
+    return previous[-1]
+
+
+def resolve_catalog_name(text):
+    """Map OCR text onto the closed catalog when the match is unique."""
+    raw = ''.join((text or '').split())
+    # Work-assignment labels such as 燃火85 must not collapse onto 燃喵.
+    if re.search(r'[0-9A-Za-z]', raw):
+        return None, None
+    name = clean_pet_name(text)
+    if name in TASK_IDS:
+        return name, 'exact'
+    if len(CHINESE.findall(name)) < 2:
+        return None, None
+    prefixes = [candidate for candidate in TASK_IDS if candidate.startswith(name)]
+    if len(prefixes) == 1:
+        return prefixes[0], 'prefix'
+    neighbors = [candidate for candidate in TASK_IDS if _edit_distance(name, candidate) == 1]
+    if len(neighbors) == 1:
+        return neighbors[0], 'edit'
+    return None, None
+
+
+def _catalog_floor(min_confidence):
+    return min(CATALOG_NAME_FLOOR, min_confidence)
+
+
+def _prepare_name_image(image, *, invert=False, scale=4, pad=16):
+    gray = ImageOps.grayscale(image)
+    if invert:
+        gray = ImageOps.invert(gray)
+    gray = ImageOps.autocontrast(gray)
+    enlarged = gray.resize(
+        (max(1, gray.width * scale), max(1, gray.height * scale)),
+        Image.Resampling.LANCZOS,
+    )
+    return ImageOps.expand(enlarged, border=pad, fill=255).convert('RGB')
+
+
+def _detect_name_text(engine, image, *, invert=False, min_confidence=0.0):
+    prepared = _prepare_name_image(image, invert=invert, scale=3, pad=8)
+    result = engine.ocr(np.asarray(prepared, dtype=np.uint8))
+    if isinstance(result, dict):
+        result = result.get('res', result.get('results', []))
+    if not isinstance(result, list):
+        return '', 0.0
+    candidates = []
+    for item in result:
+        if isinstance(item, dict):
+            candidates.append((item.get('text') or '', float(item.get('score', 0.0))))
+    if not candidates:
+        return '', 0.0
+    text, score = max(candidates, key=lambda item: (
+        min_confidence <= item[1] <= 1, len(CHINESE.findall(item[0])), item[1]))
+    return text, score
+
+
+def _single_line_name_text(engine, image, *, invert=False):
+    prepared = _prepare_name_image(image, invert=invert, scale=4, pad=16)
+    result = engine.ocr_for_single_line(np.asarray(prepared, dtype=np.uint8))
+    if isinstance(result, list):
+        result = result[0] if result else {}
+    if not isinstance(result, dict):
+        return '', 0.0
+    return result.get('text') or '', float(result.get('score', 0.0))
+
+
+def _pick_catalog_reading(candidates, min_confidence):
+    """Prefer exact catalog hits, then unique truncated or near-miss corrections."""
+    floor = _catalog_floor(min_confidence)
+    exact = []
+    fuzzy = []
+    for text, score in candidates:
+        name, how = resolve_catalog_name(text)
+        if not name or not (floor <= score <= 1):
+            continue
+        item = (score, len(name), name, how, text)
+        if how == 'exact':
+            exact.append(item)
+        else:
+            fuzzy.append(item)
+    if exact:
+        exact.sort(reverse=True)
+        best = exact[0]
+        longer = [item for item in exact if item[2] != best[2] and item[2].startswith(best[2])]
+        if longer:
+            longer.sort(reverse=True)
+            if longer[0][0] >= max(floor, best[0] - 0.12):
+                return longer[0]
+        return best
+    if not fuzzy:
+        return None
+    names = {item[2] for item in fuzzy}
+    if len(names) == 1:
+        return max(fuzzy)
+    fuzzy.sort(reverse=True)
+    if fuzzy[0][0] >= fuzzy[1][0] + 0.08:
+        return fuzzy[0]
+    return None
+
+
+def recognize_pet_name(cell, ocr_engine=None, *, min_confidence=DEFAULT_PET_NAME_CONFIDENCE):
+    """Recognize one warehouse name strip and correct it against the catalog."""
+    engine = ocr_engine or get_ocr_engine()
+    primary = ocr_cell(cell, engine, name_only=True, min_confidence=min_confidence)
+    candidates = [(primary.get('text') or '', float(primary.get('score', 0.0)))]
+    resolved, how = resolve_catalog_name(candidates[0][0])
+    confident_exact = (
+        how == 'exact'
+        and min_confidence <= candidates[0][1] <= 1
+        and resolved not in PREFIX_CATALOG_NAMES
+    )
+    can_retry = callable(getattr(engine, 'ocr_for_single_line', None))
+    if can_retry and not confident_exact:
+        candidates.extend((
+            _single_line_name_text(engine, cell, invert=False),
+            _detect_name_text(engine, cell, invert=True, min_confidence=min_confidence),
+            _single_line_name_text(engine, cell, invert=True),
+        ))
+    picked = _pick_catalog_reading(candidates, min_confidence)
+    raw_text = candidates[0][0]
+    score = candidates[0][1]
+    if picked is not None:
+        score, _length, name, _how, raw_text = picked
+        return {
+            'text': raw_text,
+            'score': score,
+            'accepted_name': name,
+            'rejection_reason': '',
+        }
+    cleaned = clean_pet_name(raw_text)
+    if raw_text and score < min_confidence:
+        reason = 'below_confidence_threshold'
+    elif (not cleaned or len(CHINESE.findall(cleaned)) < 2
+          or re.search(r'[0-9A-Za-z]', ''.join(raw_text.split()))):
+        reason = 'invalid_or_short_name'
+    else:
+        reason = 'unresolved_catalog_name'
+    return {
+        'text': raw_text,
+        'score': score,
+        'accepted_name': None,
+        'rejection_reason': reason,
+    }
+
+
 def read_pet_line(image, box, ocr_engine=None, *, on_label=None, row_number=1,
                   min_confidence=DEFAULT_PET_NAME_CONFIDENCE):
     """Detect and recognize text in each name cell of a calibrated row."""
@@ -185,29 +358,24 @@ def read_pet_line(image, box, ocr_engine=None, *, on_label=None, row_number=1,
         cell_right = x + width * (column + 1) // COLUMNS
         cell_box = (left, y, cell_right, bottom)
         cell = image.crop(cell_box)
-        result = ocr_cell(cell, engine, name_only=True, min_confidence=min_confidence)
+        result = recognize_pet_name(cell, engine, min_confidence=min_confidence)
         raw_text = result.get('text') or ''
         score = float(result.get('score', 0.0))
-        meets_threshold = min_confidence <= score <= 1
-        has_chinese = meets_threshold and bool(CHINESE.search(raw_text))
+        name = result.get('accepted_name')
+        reason = result.get('rejection_reason') or None
+        has_chinese = bool(name) or (
+            min_confidence <= score <= 1 and bool(CHINESE.search(raw_text))
+        )
         chinese_seen |= has_chinese
-        text = re.sub(r'[‐‑‒–—−-]', '·', raw_text.strip())
-        name = normalize(text)
-        if raw_text and not meets_threshold:
-            reason = 'below_confidence_threshold'
-        elif not NAME.fullmatch(''.join(text.split())) or len(CHINESE.findall(name)) < 2:
-            reason = 'invalid_or_short_name'
-        else:
-            reason = None
         if on_label is not None:
             on_label(cell, {
                 'row': row_number, 'column': column + 1, 'box': cell_box,
                 'raw_text': raw_text, 'score': score,
                 'has_chinese': has_chinese,
-                'accepted_name': name if reason is None else None,
+                'accepted_name': name,
                 'rejection_reason': reason or '',
             })
-        if reason is None:
+        if name:
             point = ((cell_box[0] + cell_box[2]) // 2, (y + bottom) // 2)
             pets.append(Pet(name, point, score * 100, row_number, column + 1))
     return pets, chinese_seen

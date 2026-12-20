@@ -27,6 +27,34 @@ from user_data import DEBUG_DIR, REGIONS_PATH, write_json
 _OCR_ENGINE = None
 
 
+def place_over_parent(window, parent):
+    """Center a popup over its parent window and keep it on screen."""
+    window.update_idletasks()
+    if parent is not None:
+        parent.update_idletasks()
+    width = height = 0
+    size = window.geometry().split('+', 1)[0]
+    if 'x' in size:
+        width_text, height_text = size.split('x', 1)
+        if width_text.isdigit() and height_text.isdigit():
+            width, height = int(width_text), int(height_text)
+    if width <= 1:
+        width = max(window.winfo_width(), window.winfo_reqwidth(), 1)
+    if height <= 1:
+        height = max(window.winfo_height(), window.winfo_reqheight(), 1)
+    screen_w = window.winfo_screenwidth()
+    screen_h = window.winfo_screenheight()
+    if parent is not None and parent.winfo_viewable():
+        x = parent.winfo_rootx() + (parent.winfo_width() - width) // 2
+        y = parent.winfo_rooty() + (parent.winfo_height() - height) // 2
+    else:
+        x = (screen_w - width) // 2
+        y = (screen_h - height) // 2
+    x = max(0, min(x, max(0, screen_w - width)))
+    y = max(0, min(y, max(0, screen_h - height)))
+    window.geometry(f'{width}x{height}+{x}+{y}')
+
+
 OUT_DIR = DEBUG_DIR
 CONFIG_PATH = REGIONS_PATH
 REGIONS = [
@@ -349,6 +377,7 @@ def capture_for_region_picker(hwnd: int, dialog: tk.Toplevel, *,
     # A newly created dialog may not be mapped yet. withdraw() would then leave it hidden
     # after capture, so restore it whenever this function hid it.
     dialog_was_hidden = dialog.state() == 'withdrawn'
+    dialog_geometry = dialog.geometry()
     console = get_console_window()
     console_was_visible = bool(console and console != hwnd and window_visible(console))
     dialog.withdraw()
@@ -393,6 +422,7 @@ def capture_for_region_picker(hwnd: int, dialog: tk.Toplevel, *,
             owner.lift()
         if not dialog_was_hidden:
             dialog.deiconify()
+            dialog.geometry(dialog_geometry)
             dialog.lift()
         dialog.update_idletasks()
 
@@ -527,6 +557,7 @@ def pick_regions(parent, image, definitions):
         window.protocol("WM_DELETE_WINDOW", picker.cancel)
         window.bind("<Escape>", lambda _: picker.cancel())
         window.deiconify()
+        place_over_parent(window, parent)
         window.lift()
         window.grab_set()
         window.focus_force()

@@ -30,11 +30,6 @@ class TaskManagerRegionTests(unittest.TestCase):
         self.assertEqual(pet_initializer.find_similar_names(records),
                          ['蓝角刺', '蓝角兽', '小白白', '小黑黑'])
 
-    def test_similar_name_filter_hides_existing_names_by_normalized_name(self):
-        names = ['已有 宠物', '新宠物']
-        self.assertEqual(task_manager._visible_similar_names(names, {'已有宠物': 12}, True), ['新宠物'])
-        self.assertEqual(task_manager._visible_similar_names(names, {'已有宠物': 12}, False), names)
-
     def test_rect_dict_accepts_saved_width_height_mapping(self):
         self.assertEqual(
             task_manager._rect_dict({'left': '525', 'top': '193', 'width': '55', 'height': '49'}),

@@ -10,58 +10,18 @@ from migration import initialize_user_data
 
 
 class OcrConfigTests(unittest.TestCase):
-    def test_available_free_recognition_models_are_filtered_by_installed_backend(self):
-        models = {
-            ('densenet_lite_136-gru', 'onnx'),
-            ('number-densenet_lite_136-fc', 'onnx'),
-            ('ch_PP-OCRv5', 'onnx'),
-            ('multi_PP-OCRv6_small', 'onnx'),
-            ('japan_PP-OCRv3', 'onnx'),
-            ('ch_PP-OCRv5', 'pytorch'),
-        }
-        fake_cnocr = types.ModuleType('cnocr')
-        fake_cnocr.REC_AVAILABLE_MODELS = types.SimpleNamespace(all_models=lambda: models)
-
-        with patch.dict(sys.modules, {'cnocr': fake_cnocr}):
-            onnx_models = ocr_config.available_pet_recognition_models('onnx')
-            pytorch_models = ocr_config.available_pet_recognition_models('pytorch')
-
-        self.assertEqual(onnx_models, (
-            'densenet_lite_136-gru', 'number-densenet_lite_136-fc',
-            'ch_PP-OCRv5', 'multi_PP-OCRv6_small', 'japan_PP-OCRv3',
-        ))
-        self.assertEqual(pytorch_models, ())
-        self.assertNotIn('scene-densenet_lite_246-gru_base', onnx_models)
-        self.assertNotIn('densenet_lite_666-gru_large', onnx_models)
-
-    def test_available_free_detection_models_are_filtered_by_backend(self):
-        models = {
-            ('db_shufflenet_v2', 'onnx'),
-            ('ch_PP-OCRv5_det', 'onnx'),
-            ('multi_PP-OCRv6_det_small', 'onnx'),
-        }
-        fake_cnocr = types.ModuleType('cnocr')
-        fake_cnocr.DET_AVAILABLE_MODELS = types.SimpleNamespace(all_models=lambda: models)
-
-        with patch.dict(sys.modules, {'cnocr': fake_cnocr}):
-            onnx_models = ocr_config.available_detection_models('onnx')
-            pytorch_models = ocr_config.available_detection_models('pytorch')
-
-        self.assertEqual(onnx_models, ('naive_det', 'multi_PP-OCRv6_det_small', 'ch_PP-OCRv5_det'))
-        self.assertEqual(pytorch_models, ())
-
-    def test_save_detection_model_persists_valid_onnx_choice(self):
-        models = {('ch_PP-OCRv5_det', 'onnx'), ('multi_PP-OCRv6_det_small', 'onnx')}
-        fake_cnocr = types.ModuleType('cnocr')
-        fake_cnocr.DET_AVAILABLE_MODELS = types.SimpleNamespace(all_models=lambda: models)
-
+    def test_load_always_uses_default_ocr_models(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'config.yaml'
-            path.write_text('cnocr:\n  det_model_name: ch_PP-OCRv5_det\n  det_model_backend: onnx\n', encoding='utf-8')
-            with patch.dict(sys.modules, {'cnocr': fake_cnocr}):
-                ocr_config.save_cnocr_detection_model('multi_PP-OCRv6_det_small', path)
-            self.assertEqual(ocr_config.load_cnocr_config(path)['det_model_name'],
-                             'multi_PP-OCRv6_det_small')
+            path.write_text(
+                'cnocr:\n  rec_model_name: densenet_lite_136-gru\n'
+                '  det_model_name: ch_PP-OCRv5_det\n',
+                encoding='utf-8',
+            )
+            config = ocr_config.load_cnocr_config(path)
+
+        self.assertEqual(config['rec_model_name'], 'ch_PP-OCRv5')
+        self.assertEqual(config['det_model_name'], 'naive_det')
 
     def test_clean_install_defaults_to_cpu_without_user_yaml(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -160,8 +120,8 @@ class OcrConfigTests(unittest.TestCase):
 
             config = ocr_config.load_cnocr_config(config_path)
 
-        self.assertEqual(config['rec_model_name'], 'custom_rec')
-        self.assertEqual(config['det_model_name'], 'ch_PP-OCRv5_det')
+        self.assertEqual(config['rec_model_name'], 'ch_PP-OCRv5')
+        self.assertEqual(config['det_model_name'], 'naive_det')
         self.assertNotIn('context', config)
         self.assertEqual(config['cand_alphabet'], '0123456789')
         self.assertEqual(config['rec_model_fp'], str(root / 'models' / 'recognizer.onnx'))
@@ -189,8 +149,8 @@ class OcrConfigTests(unittest.TestCase):
         fake_cnocr.REC_AVAILABLE_MODELS = types.SimpleNamespace(CNOCR_SPACE='native', get_space=lambda *_: 'pp')
         fake_ort = types.SimpleNamespace(preload_dlls=Mock())
         expected_options = {
-            'rec_model_name': 'custom_rec',
-            'det_model_name': 'multi_PP-OCRv6_det_small',
+            'rec_model_name': 'ch_PP-OCRv5',
+            'det_model_name': 'naive_det',
             'rec_model_backend': 'onnx',
             'det_model_backend': 'onnx',
             'context': 'gpu',

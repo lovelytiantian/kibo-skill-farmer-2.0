@@ -1,15 +1,34 @@
-"""Catalog placeholder and region persistence for the original calibration window."""
-
-from tkinter import messagebox
+"""Region persistence for the warehouse and catalog calibration windows."""
 
 import ocr_region_check as calibration
 import select_pets
 import user_data
 
 
-def initialize_catalog(parent, title='图鉴初始化'):
-    """Reserved entry point. No capture, OCR, input, subprocess or data access."""
-    messagebox.showinfo(title, '暂未开放', parent=parent)
+def save_catalog_regions(path, title, size, selections):
+    """Save catalog boxes without touching warehouse calibration."""
+    reference = calibration.REFERENCE_SIZE
+    report, regions = {}, {}
+    if path.exists():
+        old_title, _, existing = select_pets.load_config(path, target_size=reference)
+        if old_title == title:
+            report = user_data.read_json(path)
+            regions = existing
+    edges = {}
+    for name, rect in selections.items():
+        x, y = rect['left'], rect['top']
+        edges[name] = (x, y, x + rect['width'], y + rect['height'])
+    regions.update(calibration.scale_regions(edges, size, reference))
+    width, height = reference
+    report.update(
+        window={'title': title, 'client_width': width, 'client_height': height},
+        coordinate_space='window_client_pixels',
+        reference_size={'width': width, 'height': height},
+        regions={name: {'left': x, 'top': y, 'width': right - x, 'height': bottom - y}
+                 for name, (x, y, right, bottom) in regions.items()},
+    )
+    user_data.write_json(path, report)
+    return report['regions']
 
 
 def save_regions(path, title, size, selections):

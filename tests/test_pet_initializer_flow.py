@@ -53,23 +53,24 @@ class PetIndexTests(unittest.TestCase):
                          [(6, 4, ''), (6, 5, '')])
 
     def load_saved_records(self, locations):
+        names = ('小芽狐', '蓬尾狐', '萝冠灵狐', '焰哞哞', '焰牛牛', '烈焰角牛')
         records = [
-            {'name': '测试宠物', 'page': 1, 'scan_order': order,
+            {'name': names[order], 'page': 1, 'scan_order': order,
              'viewport': viewport, 'row': row, 'column': column}
             for order, (viewport, row, column) in enumerate(locations)
         ]
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / 'pet_index.json'
+            path = Path(directory) / 'pet_data.json'
+            pet_store.initialize_catalog(path)
             pet_store.save_index(path, 'Test game', (1920, 1080), records)
             return pet_store.load_index(path)['records']
 
-    def test_loads_global_rows_and_normalizes_legacy_bottom_rows(self):
+    def test_loads_global_warehouse_rows(self):
         records = self.load_saved_records([
             ('top', 1, 1), ('top', 4, 5), ('bottom', 5, 1), ('bottom', 6, 5),
-            ('bottom', 1, 4), ('bottom', 2, 3),
         ])
         self.assertEqual([(record['row'], record['column']) for record in records],
-                         [(1, 1), (4, 5), (5, 1), (6, 5), (5, 4), (6, 3)])
+                         [(1, 1), (4, 5), (5, 1), (6, 5)])
 
     def test_rejects_out_of_range_rows_and_columns(self):
         for location in (('top', 5, 1), ('bottom', 4, 1), ('bottom', 7, 1),
@@ -105,6 +106,48 @@ class PetInitializerFlowTests(unittest.TestCase):
         self.assertIsNone(labels[0]['accepted_name'])
         self.assertEqual(labels[0]['rejection_reason'], 'below_confidence_threshold')
         self.assertEqual(len(labels), 5)
+
+    def test_catalog_name_resolution_corrects_unique_ocr_misses(self):
+        self.assertEqual(select_pets.resolve_catalog_name('星彩辣鸡「'), ('辣鸡', 'exact'))
+        self.assertEqual(select_pets.resolve_catalog_name('兔耳'), ('兔耳鳐', 'prefix'))
+        self.assertEqual(select_pets.resolve_catalog_name('夜猫'), ('夜猫鸮', 'prefix'))
+        self.assertEqual(select_pets.resolve_catalog_name('小蓉鸮'), ('小暮鸮', 'edit'))
+        self.assertEqual(select_pets.resolve_catalog_name('瞬啪丁'), ('噼啪丁', 'edit'))
+        self.assertEqual(select_pets.resolve_catalog_name('咩仔'), ('咩嗷仔', 'edit'))
+        self.assertEqual(select_pets.resolve_catalog_name('乌尔'), ('乌尔', 'exact'))
+        self.assertIsNone(select_pets.resolve_catalog_name('火岩')[0])
+        self.assertIsNone(select_pets.resolve_catalog_name('星')[0])
+        self.assertIsNone(select_pets.resolve_catalog_name('焰')[0])
+        self.assertIsNone(select_pets.resolve_catalog_name('燃火85')[0])
+
+    def test_name_row_retries_and_accepts_unique_catalog_matches(self):
+        image = Image.new('RGB', (500, 30), 'white')
+        labels = []
+
+        class FakeEngine:
+            def ocr(self, _image):
+                return [{'text': '兔耳', 'score': 0.86}]
+
+            def ocr_for_single_line(self, _image):
+                return {'text': '兔耳鳐', 'score': 0.81}
+
+        pets, chinese_seen = select_pets.read_pet_line(
+            image, (0, 0, 500, 30), FakeEngine(), row_number=6, min_confidence=0.80,
+            on_label=lambda _crop, result: labels.append(result),
+        )
+        self.assertTrue(chinese_seen)
+        self.assertEqual({pet.name for pet in pets}, {'兔耳鳐'})
+        self.assertEqual(labels[0]['accepted_name'], '兔耳鳐')
+        self.assertEqual(labels[0]['raw_text'], '兔耳鳐')
+
+        class LowScoreEngine:
+            def ocr(self, _image):
+                return [{'text': '菇噜噜', 'score': 0.78}]
+
+        pets, _chinese_seen = select_pets.read_pet_line(
+            image, (0, 0, 500, 30), LowScoreEngine(), min_confidence=0.80,
+        )
+        self.assertEqual({pet.name for pet in pets}, {'菇噜噜'})
 
     def setUp(self):
         self.hwnd = 123
@@ -384,7 +427,8 @@ class PetInitializerFlowTests(unittest.TestCase):
         top = select_pets.Pet('待确认宠物', (100, 300), 95)
         records = self.run_scan({(1, 1): ([top], True)})
         self.assertEqual(records[0]['name'], '待确认宠物')
-        self.assertEqual(select_pets.load_progress(self.index_path), {})
+        self.assertFalse(self.index_path.exists())
+        self.assertTrue(pet_store.scan_draft_path(self.index_path).exists())
 
     def test_debug_disabled_does_not_create_crop_directories(self):
         top = select_pets.Pet('普通宠物', (100, 300), 95)

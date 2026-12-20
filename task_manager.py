@@ -20,6 +20,7 @@ from tkinter import messagebox, ttk
 import select_pets
 import ocr_config
 import ocr_region_check as calibration
+import catalog_scan
 import pet_initializer
 import pet_store
 import user_data
@@ -180,14 +181,6 @@ def _rect_dict(edges):
     return {'left': left, 'top': top, 'width': right - left, 'height': bottom - top}
 
 
-def _visible_similar_names(names, existing_names, hide_existing):
-    """Filter names already present in the task-progress database when requested."""
-    if not hide_existing:
-        return list(names)
-    existing = {select_pets.normalize(name) for name in existing_names}
-    return [name for name in names if select_pets.normalize(name) not in existing]
-
-
 class TaskManager:
     def __init__(self, root: tk.Tk):
         self.root = root
@@ -257,15 +250,17 @@ class TaskManager:
         self.catalog_frame = catalog_frame
         catalog_frame.grid(row=1, column=0, sticky='ew', pady=(0, 8))
         self.catalog_calibrate_button = ttk.Button(
-            catalog_frame, text='图鉴区域标定',
-            command=lambda: warehouse_ui.initialize_catalog(self.root, '图鉴区域标定'))
+            catalog_frame, text='图鉴区域标定', command=lambda: self.open_catalog_calibration())
         self.catalog_calibrate_button.grid(row=0, column=0, padx=(0, 6))
+        self.catalog_scan_settings_button = ttk.Button(
+            catalog_frame, text='图鉴数据扫描设置', command=lambda: self.open_catalog_scan_settings())
+        self.catalog_scan_settings_button.grid(row=0, column=1, padx=6)
         self.catalog_scan_button = ttk.Button(
-            catalog_frame, text='图鉴数据扫描',
-            command=lambda: warehouse_ui.initialize_catalog(self.root, '图鉴数据扫描'))
-        self.catalog_scan_button.grid(row=0, column=1, padx=6)
-        ttk.Label(catalog_frame, text='暂未开放；任务进度为本地累计次数，不是游戏实测进度。').grid(
-            row=0, column=2, padx=(12, 0), sticky='w')
+            catalog_frame, text='图鉴数据扫描', command=lambda: self.scan_catalog())
+        self.catalog_scan_button.grid(row=0, column=2, padx=6)
+        self.catalog_status_var = tk.StringVar(value='图鉴进度为本地累计次数，扫描时即时写入列表。')
+        ttk.Label(catalog_frame, textvariable=self.catalog_status_var).grid(
+            row=0, column=3, padx=(12, 0), sticky='w')
 
         list_frame = ttk.LabelFrame(outer, text='3. 图鉴-仓库-任务 数据列表', padding=8,
                                     style='MainSection.TLabelframe')
@@ -354,6 +349,7 @@ class TaskManager:
         unowned_font.configure(weight='bold')
         self._unowned_font = unowned_font
         self.tree.tag_configure('unowned', font=unowned_font)
+        self.tree.tag_configure('locked', font=unowned_font)
         self.tree.bind('<<TreeviewSelect>>', self.on_task_selected)
         self.tree.bind('<Control-a>', lambda _event: _select_all_tree_rows(self.tree))
         self.tree.bind('<Control-A>', lambda _event: _select_all_tree_rows(self.tree))
@@ -420,6 +416,10 @@ class TaskManager:
         defaults = {
             'recognition_delay': pet_initializer.DEFAULT_RECOGNITION_DELAY,
             'max_pages': pet_initializer.DEFAULT_PAGES,
+            'catalog_max_pages': catalog_scan.DEFAULT_PAGES,
+            'catalog_recognition_delay': catalog_scan.DEFAULT_RECOGNITION_DELAY,
+            'catalog_page_turn_interval': catalog_scan.DEFAULT_PAGE_TURN_INTERVAL,
+            'catalog_detect_retries': catalog_scan.DEFAULT_DETECT_RETRIES,
             'init_page_turn_interval': select_pets.DEFAULT_PAGE_TURN_INTERVAL,
             'page_turn_interval': select_pets.DEFAULT_PAGE_TURN_INTERVAL,
             'window_activation_delay': pet_initializer.DEFAULT_WINDOW_ACTIVATION_DELAY,
@@ -436,12 +436,9 @@ class TaskManager:
                 raise ValueError
             data.setdefault('init_page_turn_interval', data.get(
                 'page_turn_interval', defaults['init_page_turn_interval']))
-            if 'recognition_delay' not in data:
-                legacy_recognition_delays = [
-                    data[key] for key in ('initial_delay', 'page_switch_delay', 'scroll_delay')
-                    if key in data
-                ]
-                data['recognition_delay'] = max(legacy_recognition_delays, default=defaults['recognition_delay'])
+            data.setdefault('catalog_recognition_delay', defaults['catalog_recognition_delay'])
+            data.setdefault('catalog_page_turn_interval', defaults['catalog_page_turn_interval'])
+            data.setdefault('catalog_detect_retries', defaults['catalog_detect_retries'])
             image_match_confidence = float(data.get(
                 'image_match_confidence', defaults['image_match_confidence']))
             if (not math.isfinite(image_match_confidence)
@@ -450,14 +447,31 @@ class TaskManager:
             delays = {
                 key: float(data.get(key, defaults[key]))
                 for key in defaults if key not in (
-                    'stop_hotkey', 'debug', 'esc_retry_count', 'image_match_confidence', 'max_pages')
+                    'stop_hotkey', 'debug', 'esc_retry_count', 'image_match_confidence',
+                    'max_pages', 'catalog_max_pages', 'catalog_detect_retries',
+                    'catalog_recognition_delay', 'catalog_page_turn_interval')
             }
             if any(not select_pets.valid_delay(key, delay) for key, delay in delays.items()):
                 raise ValueError
+            catalog_delays = {
+                key: float(data.get(key, defaults[key]))
+                for key in ('catalog_recognition_delay', 'catalog_page_turn_interval')
+            }
+            if any(not math.isfinite(delay) or delay < 0 for delay in catalog_delays.values()):
+                raise ValueError
+            delays.update(catalog_delays)
             esc_retry_count = data.get('esc_retry_count', defaults['esc_retry_count'])
             max_pages = data.get('max_pages', defaults['max_pages'])
             if type(max_pages) is not int or not 1 <= max_pages <= pet_initializer.PAGE_LIMIT:
                 max_pages = defaults['max_pages']
+            catalog_max_pages = data.get('catalog_max_pages', defaults['catalog_max_pages'])
+            if (type(catalog_max_pages) is not int
+                    or not 1 <= catalog_max_pages <= catalog_scan.PAGE_LIMIT):
+                catalog_max_pages = defaults['catalog_max_pages']
+            catalog_detect_retries = data.get(
+                'catalog_detect_retries', defaults['catalog_detect_retries'])
+            if type(catalog_detect_retries) is not int or catalog_detect_retries < 1:
+                catalog_detect_retries = defaults['catalog_detect_retries']
             if type(esc_retry_count) is not int or esc_retry_count < 1:
                 raise ValueError
             stop_hotkey = data.get('stop_hotkey', defaults['stop_hotkey'])
@@ -467,6 +481,8 @@ class TaskManager:
                 raise ValueError
             return {
                 **defaults, **delays, 'esc_retry_count': esc_retry_count, 'max_pages': max_pages,
+                'catalog_max_pages': catalog_max_pages,
+                'catalog_detect_retries': catalog_detect_retries,
                 'debug': debug, 'stop_hotkey': stop_hotkey,
                 'image_match_confidence': image_match_confidence,
             }
@@ -488,12 +504,19 @@ class TaskManager:
             self.init_status_var.set('仓库未初始化')
         self.start_button.configure(state='normal' if self.index_valid and self.process is None else 'disabled')
 
-    def open_region_editor(self):
+    def open_region_editor(self, *, dialog_title='仓库区域标定', config_path=None,
+                           region_definitions=None, preview_path=None, save_callback=None,
+                           preview_groups=None):
         """Original calibration window: saved regions on the left, game screenshot on the right."""
         if self.process is not None or self.preview is not None:
             return
+        config_path = Path(config_path or calibration.CONFIG_PATH)
+        region_definitions = region_definitions or (calibration.REGIONS + calibration.CHALLENGE_REGIONS)
+        preview_path = Path(preview_path or (user_data.RESOURCE_DIR / 'src' / 'calibration_preview.png'))
+        save_callback = save_callback or warehouse_ui.save_regions
         region_dialog = tk.Toplevel(self.root)
-        region_dialog.title('仓库区域标定')
+        region_dialog.withdraw()
+        region_dialog.title(dialog_title)
         region_dialog.transient(self.root)
         screen_width = region_dialog.winfo_screenwidth()
         screen_height = region_dialog.winfo_screenheight()
@@ -552,6 +575,7 @@ class TaskManager:
         screenshot.configure(yscrollcommand=preview_scroll.set)
         screenshot_image = {'photo': None, 'image': None, 'zoom': 1.0,
                             'display_size': (1, 1), 'start': None, 'live': False}
+        preview_choice = {'path': preview_path}
         operation_frame = ttk.Frame(screenshot_frame)
         operation_frame.grid(row=1, column=1, sticky='ns', padx=8)
         active_edit = {'key': None, 'original': None, 'rect': None}
@@ -588,7 +612,7 @@ class TaskManager:
                 return None
             try:
                 _title, _size, regions = select_pets.load_config(
-                    calibration.CONFIG_PATH, target_size=size,
+                    config_path, target_size=size,
                 )
             except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
                 regions = {}
@@ -601,7 +625,7 @@ class TaskManager:
             saved = saved_regions()
             if saved is not None:
                 return saved
-            return {name: zero_rect for name, _ in calibration.REGIONS + calibration.CHALLENGE_REGIONS}
+            return {name: zero_rect for name, _ in region_definitions}
 
         current_regions = regions_for_window()
 
@@ -612,7 +636,6 @@ class TaskManager:
             x, y, width, height = (normalized[key] for key in ('left', 'top', 'width', 'height'))
             return f'{name} [{x},{y},{width},{height}]'
 
-        region_definitions = calibration.REGIONS + calibration.CHALLENGE_REGIONS
         region_display_names = {
             name: label.removeprefix('框选：').strip()
             for name, label in region_definitions
@@ -630,7 +653,17 @@ class TaskManager:
             tk.Label(left_frame, text='若游戏分辨率为16 : 9 则不需要重新标定！',
                      fg='red', anchor='w', justify='left').grid(
                 row=1, column=0, columnspan=2, sticky='ew', pady=(0, 6))
-            for row, (name, label) in enumerate(region_definitions, start=2):
+            row_offset = 2
+            if preview_groups:
+                preview_bar = ttk.Frame(left_frame)
+                preview_bar.grid(row=2, column=0, columnspan=2, sticky='ew', pady=(0, 6))
+                for label, path, _keys in preview_groups:
+                    ttk.Button(
+                        preview_bar, text=label,
+                        command=lambda chosen=path: switch_preview(chosen),
+                    ).pack(side='left', padx=(0, 6))
+                row_offset = 3
+            for row, (name, label) in enumerate(region_definitions, start=row_offset):
                 rect = latest.get(name)
                 display = region_display_names[name]
                 text = region_label(display, rect) if rect else f'{display}（未截取）'
@@ -717,8 +750,16 @@ class TaskManager:
                     stroke_width=2, stroke_fill='#000000',
                 )
             key, rect = active_edit['key'], active_edit['rect']
+            visible_keys = None
+            if preview_groups and not screenshot_image['live']:
+                for _label, path, keys in preview_groups:
+                    if Path(path) == Path(preview_choice['path']):
+                        visible_keys = set(keys)
+                        break
             for name, saved_rect in current_regions.items():
                 if name == key:
+                    continue
+                if visible_keys is not None and name not in visible_keys:
                     continue
                 try:
                     left, top, right, bottom = _scale_rect(
@@ -827,8 +868,8 @@ class TaskManager:
                 messagebox.showwarning('没有选区', '请先在截图上拖动框选区域。', parent=region_dialog)
                 return
             try:
-                saved_rect = warehouse_ui.save_regions(
-                    calibration.CONFIG_PATH, screenshot_image['title'], screenshot_image['size'], {key: rect},
+                saved_rect = save_callback(
+                    config_path, screenshot_image['title'], screenshot_image['size'], {key: rect},
                 )[key]
                 current_regions[key] = saved_rect
                 self.check_initialized()
@@ -862,10 +903,15 @@ class TaskManager:
         operation_buttons['撤回'].configure(command=undo_edit)
         operation_buttons['退出'].configure(command=region_dialog.destroy)
 
+        def switch_preview(path):
+            preview_choice['path'] = Path(path)
+            screenshot_image['live'] = False
+            show_default_preview()
+            refresh_region_rows()
+
         def show_default_preview():
-            preview_path = user_data.RESOURCE_DIR / 'src' / 'calibration_preview.png'
             try:
-                image = calibration.Image.open(preview_path).convert('RGB')
+                image = calibration.Image.open(preview_choice['path']).convert('RGB')
             except OSError as error:
                 preview_title.configure(text=PREVIEW_TITLE, fg='red')
                 preview_prompt.configure(text=f'无法加载预览图：{error}')
@@ -883,6 +929,7 @@ class TaskManager:
         if screenshot_image['image'] is not None:
             draw_preview()
         region_dialog.deiconify()
+        calibration.place_over_parent(region_dialog, self.root)
         region_dialog.lift()
         region_dialog.update_idletasks()
 
@@ -891,6 +938,7 @@ class TaskManager:
         for key, value in defaults.items():
             self.settings.setdefault(key, value)
         dialog = tk.Toplevel(self.root)
+        dialog.withdraw()
         dialog.title('仓库数据扫描设置')
         dialog.transient(self.root)
         shell = ttk.Frame(dialog)
@@ -955,7 +1003,7 @@ class TaskManager:
         ttk.Checkbutton(hotkey_frame, text='debug（生成 OCR 日志和裁剪图片）',
                         variable=debug_var).pack(side='left', padx=(14, 0))
 
-        confidence_var = self._build_ocr_model_picker(frame, dialog)
+        confidence_var = self._build_ocr_settings(frame)
 
         def save():
             try:
@@ -1018,84 +1066,34 @@ class TaskManager:
         height = min(frame.winfo_reqheight() + footer.winfo_reqheight() + 28, screen_height - 90)
         dialog.minsize(width, height)
         dialog.geometry(f'{width}x{height}')
+        dialog.deiconify()
+        calibration.place_over_parent(dialog, self.root)
+        dialog.lift()
 
-    def _build_ocr_model_picker(self, frame, dialog):
+    def _build_ocr_settings(self, frame):
         model_frame = ttk.Frame(frame)
         model_frame.grid(row=3, column=0, columnspan=4, sticky='ew', pady=(0, 10))
-        ttk.Label(model_frame, text='CnOCR 识别模型').grid(row=0, column=0, padx=(0, 10), sticky='w')
-        rec_combo = ttk.Combobox(model_frame, state='disabled', width=34)
-        rec_combo.grid(row=0, column=1, sticky='w')
-        ttk.Label(model_frame, text='CnOCR 检测模型').grid(row=1, column=0, padx=(0, 10), sticky='w')
-        det_combo = ttk.Combobox(model_frame, state='disabled', width=34)
-        det_combo.grid(row=1, column=1, sticky='w')
-        ttk.Label(model_frame, text='宠物名称最低置信度（0～1）').grid(row=2, column=0, padx=(0, 10), sticky='w')
+        ttk.Label(model_frame, text='宠物名称最低置信度（0～1）').grid(
+            row=0, column=0, padx=(0, 10), sticky='w')
         confidence_var = tk.StringVar(value=str(ocr_config.DEFAULT_PET_NAME_CONFIDENCE))
-        ttk.Entry(model_frame, textvariable=confidence_var, width=8).grid(row=2, column=1, sticky='w')
+        ttk.Entry(model_frame, textvariable=confidence_var, width=8).grid(row=0, column=1, sticky='w')
         status = ttk.Label(model_frame, wraplength=650)
-        status.grid(row=3, column=0, columnspan=3, sticky='w', padx=(0, 0), pady=(4, 0))
+        status.grid(row=1, column=0, columnspan=3, sticky='w', pady=(4, 0))
 
         try:
             options = ocr_config.load_cnocr_config()
-            current_rec_model = options['rec_model_name']
-            current_det_model = options['det_model_name']
-            rec_combo.set(str(current_rec_model))
-            det_combo.set(str(current_det_model))
             confidence_var.set(str(ocr_config.load_pet_name_confidence()))
-            rec_models = ocr_config.available_pet_recognition_models(options['rec_model_backend'])
-            det_models = ocr_config.available_detection_models(options['det_model_backend'])
-        except (ImportError, OSError, TypeError, ValueError) as error:
-            status.configure(text=f'无法读取 OCR 模型选项：{error}')
+        except (OSError, TypeError, ValueError) as error:
+            status.configure(text=f'无法读取 OCR 设置：{error}')
             return confidence_var
-        rec_custom = bool(options.get('rec_model_fp') or options.get('rec_vocab_fp'))
-        det_custom = bool(options.get('det_model_fp'))
-        if rec_models and not rec_custom:
-            rec_combo.configure(values=rec_models, state='readonly')
-        if det_models and not det_custom:
-            det_combo.configure(values=det_models, state='readonly')
-        notes = ['选择后立即保存；模型文件缺失时，会在首次仓库数据扫描或开始任务时自动下载。']
         device = str(options.get('device', 'cpu')).strip().lower()
         if os.environ.get('KIBO_DEVICE'):
             device = os.environ['KIBO_DEVICE'].strip().lower()
         if device == 'gpu':
-            notes.append('当前使用 GPU 推理；若环境无法使用 CUDA，请在启动器中改回 CPU。')
+            note = '当前使用 GPU 推理；若环境无法使用 CUDA，请在启动器中改回 CPU。'
         else:
-            notes.append('当前使用 CPU 推理。需要 NVIDIA 显卡时可在启动器中改选 GPU。')
-        if rec_custom:
-            notes.append('识别器使用自定义权重，不能在此切换。')
-        if det_custom:
-            notes.append('检测器使用自定义权重，不能在此切换。')
-        elif current_det_model not in det_models:
-            notes.append('当前检测模型不在已安装版本的选项中。')
-        if current_rec_model not in rec_models and not rec_custom:
-            notes.append('当前识别模型不在已安装版本的免费选项中。')
-        notes.append('纯数字模型仅适用于纯数字内容。')
-        notes.append('宠物名称使用检测和识别模型。低于阈值的结果按空位处理。')
-        status.configure(text=' '.join(notes))
-
-        def save_model(combo, current_model, save_function, setting_name):
-            selected = combo.get()
-            if selected == current_model:
-                return current_model
-            try:
-                save_function(selected)
-            except (ImportError, OSError, TypeError, ValueError) as error:
-                combo.set(str(current_model))
-                messagebox.showerror('无法保存 OCR 模型', str(error), parent=dialog)
-                return current_model
-            status.configure(text=f'{setting_name}已保存。下次仓库数据扫描或开始任务时生效。')
-            return selected
-
-        rec_combo.bind('<<ComboboxSelected>>',
-                       lambda _event: update_current_model(
-                           'rec', rec_combo, ocr_config.save_cnocr_recognition_model, '识别模型'))
-        det_combo.bind('<<ComboboxSelected>>',
-                       lambda _event: update_current_model(
-                           'det', det_combo, ocr_config.save_cnocr_detection_model, '检测模型'))
-        current_models = {'rec': current_rec_model, 'det': current_det_model}
-
-        def update_current_model(key, combo, save_function, setting_name):
-            current_models[key] = save_model(
-                combo, current_models[key], save_function, setting_name)
+            note = '当前使用 CPU 推理。需要 NVIDIA 显卡时可在启动器中改选 GPU。'
+        status.configure(text=f'{note} 宠物名称低于阈值的结果按空位处理。')
         return confidence_var
 
     def initialize(self):
@@ -1153,6 +1151,126 @@ class TaskManager:
             return
         self.open_region_editor()
 
+    def open_catalog_calibration(self):
+        if self.process is not None or self.preview is not None:
+            return
+        overview = user_data.RESOURCE_DIR / 'src' / 'catalog_overview_preview.png'
+        detail = user_data.RESOURCE_DIR / 'src' / 'catalog_detail_preview.png'
+        self.open_region_editor(
+            dialog_title='图鉴区域标定',
+            config_path=user_data.CATALOG_REGIONS_PATH,
+            region_definitions=catalog_scan.CATALOG_REGIONS,
+            preview_path=overview,
+            save_callback=warehouse_ui.save_catalog_regions,
+            preview_groups=(
+                ('总览预览', overview, catalog_scan.OVERVIEW_REGION_KEYS),
+                ('详情预览', detail, catalog_scan.DETAIL_REGION_KEYS),
+            ),
+        )
+
+    def open_catalog_scan_settings(self):
+        dialog = tk.Toplevel(self.root)
+        dialog.withdraw()
+        dialog.title('图鉴数据扫描设置')
+        dialog.transient(self.root)
+        frame = ttk.Frame(dialog, padding=16)
+        frame.pack(fill='both', expand=True)
+        delay_var = tk.StringVar(value=str(self.settings['catalog_recognition_delay']))
+        interval_var = tk.StringVar(value=str(self.settings['catalog_page_turn_interval']))
+        retries_var = tk.StringVar(value=str(self.settings['catalog_detect_retries']))
+        pages_var = tk.StringVar(value=str(self.settings['catalog_max_pages']))
+        debug_var = tk.BooleanVar(value=self.settings['debug'])
+        hotkey_var = tk.StringVar(value=self.settings['stop_hotkey'])
+        rows = (
+            ('识别延迟（秒）', delay_var),
+            ('翻页间隔（秒）', interval_var),
+            ('重试次数', retries_var),
+            ('图鉴最多页数', pages_var),
+            ('强制停止快捷键', hotkey_var),
+        )
+        for row, (label, variable) in enumerate(rows):
+            ttk.Label(frame, text=label).grid(row=row, column=0, sticky='w', padx=(0, 8), pady=4)
+            ttk.Entry(frame, textvariable=variable, width=12).grid(row=row, column=1, sticky='w', pady=4)
+        ttk.Checkbutton(frame, text='debug（生成 OCR 日志和裁剪图片）',
+                        variable=debug_var).grid(row=5, column=0, columnspan=2, sticky='w', pady=4)
+
+        def save():
+            try:
+                delay = float(delay_var.get())
+                interval = float(interval_var.get())
+                retries = int(retries_var.get())
+                pages = int(pages_var.get())
+                if (not math.isfinite(delay) or delay < 0 or not math.isfinite(interval) or interval < 0
+                        or retries < 1 or not 1 <= pages <= catalog_scan.PAGE_LIMIT):
+                    raise ValueError
+                stop_hotkey = hotkey_var.get().strip()
+                _parse_hotkey(stop_hotkey)
+            except ValueError:
+                messagebox.showwarning('设置无效', '请填写有效的延迟、重试次数、页数和快捷键。', parent=dialog)
+                return
+            self.settings.update(
+                catalog_recognition_delay=delay, catalog_page_turn_interval=interval,
+                catalog_detect_retries=retries, catalog_max_pages=pages,
+                debug=bool(debug_var.get()), stop_hotkey=stop_hotkey,
+            )
+            user_data.save_settings(self.settings)
+            dialog.destroy()
+
+        ttk.Button(frame, text='保存并退出', command=save).grid(
+            row=6, column=0, columnspan=2, sticky='e', pady=(8, 0))
+        dialog.deiconify()
+        calibration.place_over_parent(dialog, self.root)
+        dialog.lift()
+
+    def scan_catalog(self):
+        if getattr(self, 'process', None) is not None or getattr(self, 'preview', None) is not None:
+            return
+        selected = self.selected_window()
+        if selected is None:
+            messagebox.showwarning('未选择游戏', '请先选择游戏窗口。', parent=self.root)
+            return
+        try:
+            title, size, regions = catalog_scan.load_catalog_config(user_data.CATALOG_REGIONS_PATH)
+            if title != selected[1]:
+                raise ValueError(f'区域标定窗口「{title}」与当前选择「{selected[1]}」不一致。')
+            missing = catalog_scan.missing_regions(regions)
+            if missing:
+                self._set_status('请先点击「图鉴区域标定」补全选区后再扫描。', is_error=True)
+                return
+            self.messages = queue.Queue()
+            if self.settings['debug']:
+                user_data.CATALOG_SCAN_LOG.parent.mkdir(parents=True, exist_ok=True)
+            scan_id = uuid.uuid4()
+            command = [
+                sys.executable, str(Path(catalog_scan.__file__)),
+                '--regions', str(user_data.CATALOG_REGIONS_PATH),
+                '--hwnd', str(selected[0]), '--scan-id', scan_id.hex,
+                '--max-pages', str(self.settings['catalog_max_pages']),
+                '--page-turn-interval', str(self.settings['catalog_page_turn_interval']),
+                '--recognition-delay', str(self.settings['catalog_recognition_delay']),
+                '--detect-retries', str(self.settings['catalog_detect_retries']),
+                '--window-activation-delay', str(self.settings['window_activation_delay']),
+                '--window-title', selected[1],
+            ]
+            if self.settings['debug']:
+                command.append('--debug')
+            self.process = subprocess.Popen(
+                command,
+                cwd=str(RUNNER_PATH.parent), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                env={**os.environ, 'PYTHONUTF8': '1', 'PYTHONIOENCODING': 'utf-8'},
+                text=True, encoding='utf-8', errors='replace', bufsize=1,
+                creationflags=subprocess.CREATE_NO_WINDOW)
+        except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+            messagebox.showerror('图鉴扫描无法启动', str(error), parent=self.root)
+            return
+        self.scan_id = scan_id
+        self.is_initializing = False
+        self.is_catalog_scan = True
+        self._stop_requested = False
+        self._forced_stop_requested = False
+        self._set_running(True, '图鉴扫描运行中… 请先打开图鉴总览第一页。')
+        threading.Thread(target=self.read_output, args=(self.process,), daemon=True).start()
+
     def _update_scan_hint(self):
         self.scan_hint_var.set(
             f'扫描前请打开奇波小屋并滚到列表顶部。范围：第 1 至 {self.settings["max_pages"]} 号奇波小屋（可在仓库数据扫描设置中修改）。')
@@ -1201,9 +1319,9 @@ class TaskManager:
     def _set_running(self, running, status, *, is_error=False):
         self._set_status(status, is_error=is_error)
         self.start_button.configure(state='disabled' if running or not self.index_valid else 'normal')
-        for button in (self.catalog_calibrate_button, self.catalog_scan_button,
-                       self.warehouse_calibrate_button, self.warehouse_scan_settings_button,
-                       self.warehouse_scan_button):
+        for button in (self.catalog_calibrate_button, self.catalog_scan_settings_button,
+                       self.catalog_scan_button, self.warehouse_calibrate_button,
+                       self.warehouse_scan_settings_button, self.warehouse_scan_button):
             button.configure(state='disabled' if running else 'normal')
         self.window_combo.configure(state='disabled' if running else 'readonly')
         self._update_new_task_button()
@@ -1259,6 +1377,34 @@ class TaskManager:
             except OSError as error:
                 self._set_status(f'无法清理扫描草稿：{error}', is_error=True)
 
+    def refresh_catalog_progress(self):
+        self.progress = pet_store.load_progress(PROGRESS_PATH)
+        self.refresh_tasks()
+        self.root.update_idletasks()
+
+    def finish_catalog_scan(self, completed, *, failed=False, message=''):
+        self.scan_id = None
+        try:
+            self.refresh_catalog_progress()
+        except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+            self._set_status(f'无法刷新图鉴进度：{error}', is_error=True)
+            if failed:
+                messagebox.showwarning('图鉴扫描失败', message or str(error), parent=self.root)
+            return
+        if completed:
+            self.catalog_status_var.set('图鉴进度已即时写入列表。')
+            messagebox.showinfo(
+                '图鉴录入完成',
+                '图鉴数据录入完成，可以开始录入仓库信息。',
+                parent=self.root,
+            )
+        elif failed:
+            messagebox.showwarning(
+                '图鉴扫描失败',
+                message or '图鉴扫描失败。',
+                parent=self.root,
+            )
+
     def open_import_preview(self, data):
         """Show the original two-column editor inside the manager, without a popup."""
         original = _first_named_records(_preview_records(data))
@@ -1277,14 +1423,11 @@ class TaskManager:
         filter_row.grid(row=0, column=0, sticky='ew', pady=(0, 8))
         similar_var = tk.BooleanVar(value=False)
         hide_empty_var = tk.BooleanVar(value=False)
-        hide_existing_var = tk.BooleanVar(value=False)
         descending_var = tk.BooleanVar(value=False)
         sort_var = tk.StringVar(value='位置')
         ttk.Checkbutton(filter_row, text='疑似相似', variable=similar_var,
                         command=lambda: refresh_preview(recompute_similarity=True)).pack(side='left', padx=(0, 8))
         ttk.Checkbutton(filter_row, text='隐藏(空)', variable=hide_empty_var,
-                        command=lambda: refresh_preview()).pack(side='left', padx=8)
-        ttk.Checkbutton(filter_row, text='隐藏已有', variable=hide_existing_var,
                         command=lambda: refresh_preview()).pack(side='left', padx=8)
         ttk.Label(filter_row, text='排序').pack(side='left', padx=(12, 4))
         sort_combo = ttk.Combobox(filter_row, textvariable=sort_var, state='readonly',
@@ -1347,8 +1490,6 @@ class TaskManager:
                 if is_empty and hide_empty_var.get():
                     continue
                 if similar is not None and name not in similar:
-                    continue
-                if hide_existing_var.get() and name in TASK_IDS:
                     continue
                 visible.append(record)
             if similar is not None:
@@ -1655,6 +1796,10 @@ class TaskManager:
                     indexed_by_name[record_name] = record
         except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
             pass
+        try:
+            catalog_unlocked = pet_store.load_pet_data(PROGRESS_PATH).get('catalog_unlocked') or {}
+        except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
+            catalog_unlocked = {}
         names = [name for name in TASK_IDS if name in self.progress]
         search = select_pets.normalize(self.search_var.get().strip())
         if search:
@@ -1679,14 +1824,17 @@ class TaskManager:
             self._slot_names[iid] = name
             self._slot_records[iid] = indexed_by_name.get(name)
             location = _record_location(self._slot_records[iid])
+            locked = catalog_unlocked.get(name) is False
+            position = '未解锁图鉴' if locked else _location_text(location)
+            tags = ('locked',) if locked else (('unowned',) if location is None else ())
             self.tree.insert('', 'end', iid=iid,
                              values=(
                                  name,
                                  '/'.join(TASK_IDS[name]),
-                                 _location_text(location),
+                                 position,
                                  f'{self.progress.get(name, 0)}/{select_pets.GOAL}',
                              ),
-                             tags=('unowned',) if location is None else ())
+                             tags=tags)
         selected = [iid for iid, name in self._slot_names.items() if name in selected_names]
         if selected:
             self.tree.selection_set(selected)
@@ -1876,13 +2024,21 @@ class TaskManager:
                 kind, value = self.messages.get_nowait()
                 if kind == 'log' and value:
                     self._set_status(value[:180], is_error=False)
+                    if getattr(self, 'is_catalog_scan', False):
+                        try:
+                            self.refresh_catalog_progress()
+                        except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
+                            pass
                 elif kind == 'finished':
                     value, last_line = value
                     self.process = None
                     is_initializing = bool(getattr(self, 'is_initializing', False))
+                    is_catalog_scan = bool(getattr(self, 'is_catalog_scan', False))
                     failed = (not self._forced_stop_requested and not self._stop_requested and value != 0)
                     review_names = (is_initializing and value == 0
                                     and not self._stop_requested and not self._forced_stop_requested)
+                    catalog_completed = (is_catalog_scan and value == 0
+                                         and not self._stop_requested and not self._forced_stop_requested)
                     if is_initializing:
                         self.initialization_log_path = None
                         self.is_initializing = False
@@ -1890,6 +2046,12 @@ class TaskManager:
                                       '初始化已停止' if self._stop_requested else
                                       '扫描完成，等待确认导入' if value == 0 else
                                       self._format_failure_status(True, value, last_line))
+                    elif is_catalog_scan:
+                        self.is_catalog_scan = False
+                        end_status = ('脚本已强制停止（管理器仍在运行）' if self._forced_stop_requested else
+                                      '图鉴扫描已停止' if self._stop_requested else
+                                      '图鉴扫描完成，进度已写入列表' if value == 0 else
+                                      f'图鉴扫描失败（退出码 {value}）{(last_line or "")[:140]}')
                     else:
                         end_status = ('脚本已强制停止（管理器仍在运行）' if self._forced_stop_requested else
                                       '任务已停止' if self._stop_requested else
@@ -1901,6 +2063,10 @@ class TaskManager:
                     self.check_initialized()
                     if is_initializing:
                         self.finish_scan(review_names)
+                        continue
+                    if is_catalog_scan:
+                        self.finish_catalog_scan(
+                            catalog_completed, failed=failed, message=last_line or end_status)
                         continue
                     try:
                         self.progress = pet_store.load_progress(PROGRESS_PATH)

@@ -39,43 +39,6 @@ _CN_OCR_ALLOWED = {
 }
 _PATH_OPTIONS = {'rec_model_fp', 'rec_vocab_fp', 'rec_root', 'det_model_fp', 'det_root'}
 _DLL_DIRECTORY_HANDLES = []
-_PET_RECOGNITION_MODELS = (
-    # CnOCR's freely downloadable models. Exclude the documented member-only
-    # 246/GRU-base and paid 666/GRU-large model families.
-    'densenet_lite_136-gru',
-    'scene-densenet_lite_136-gru',
-    'doc-densenet_lite_136-gru',
-    'number-densenet_lite_136-fc',
-    # Free PP-OCR recognizers distributed as ONNX models.
-    'ch_PP-OCRv5',
-    'ch_PP-OCRv5_server',
-    'ch_PP-OCRv4',
-    'ch_PP-OCRv4_server',
-    'ch_PP-OCRv3',
-    'ch_ppocr_mobile_v2.0',
-    'multi_PP-OCRv6_tiny',
-    'multi_PP-OCRv6_small',
-    'multi_PP-OCRv6_medium',
-    'en_PP-OCRv3',
-    'en_PP-OCRv4',
-    'en_number_mobile_v2.0',
-    'chinese_cht_PP-OCRv3',
-    'japan_PP-OCRv3',
-    'korean_PP-OCRv3',
-    'latin_PP-OCRv3',
-    'arabic_PP-OCRv3',
-)
-_FREE_DETECTION_MODELS = (
-    'multi_PP-OCRv6_det_tiny',
-    'multi_PP-OCRv6_det_small',
-    'multi_PP-OCRv6_det_medium',
-    'ch_PP-OCRv5_det',
-    'ch_PP-OCRv5_det_server',
-    'ch_PP-OCRv4_det',
-    'ch_PP-OCRv4_det_server',
-    'ch_PP-OCRv3_det',
-    'en_PP-OCRv3_det',
-)
 
 
 def _read_config(path: Path) -> dict[str, Any]:
@@ -110,6 +73,8 @@ def load_cnocr_config(config_path: str | Path = CONFIG_PATH) -> dict[str, Any]:
     config = _read_config(path)
     result = dict(_CN_OCR_DEFAULTS)
     result.update(config.get('cnocr', {}))
+    result['rec_model_name'] = _CN_OCR_DEFAULTS['rec_model_name']
+    result['det_model_name'] = _CN_OCR_DEFAULTS['det_model_name']
     result['rec_model_backend'] = 'onnx'
     result['det_model_backend'] = 'onnx'
     result.pop('context', None)
@@ -203,58 +168,6 @@ def _prepare_rapidocr():
         resolver.resolve_model_key = resolver.route_to_model_key
 
 
-def available_pet_recognition_models(backend: str) -> tuple[str, ...]:
-    """Return freely available recognition models supported by ONNX only."""
-    if backend != 'onnx':
-        return ()
-    _prepare_rapidocr()
-    from cnocr import REC_AVAILABLE_MODELS
-
-    registered = REC_AVAILABLE_MODELS.all_models()
-    return tuple(name for name in _PET_RECOGNITION_MODELS if (name, backend) in registered)
-
-
-def available_detection_models(backend: str) -> tuple[str, ...]:
-    """Return CnOCR's built-in option and supported CnSTD detectors."""
-    if backend != 'onnx':
-        return ()
-    _prepare_rapidocr()
-    from cnocr import DET_AVAILABLE_MODELS
-
-    registered = DET_AVAILABLE_MODELS.all_models()
-    return ('naive_det',) + tuple(
-        name for name in _FREE_DETECTION_MODELS if (name, backend) in registered
-    )
-
-
-def save_cnocr_recognition_model(model_name: str, config_path: str | Path = CONFIG_PATH) -> None:
-    """Update the model name in the shared YAML file using atomic replacement."""
-    path = Path(config_path).expanduser().resolve()
-    config = _read_config(path)
-    options = config.setdefault('cnocr', {})
-    if options.get('rec_model_fp') or options.get('rec_vocab_fp'):
-        raise ValueError('配置指定了自定义识别权重或词表，请在 YAML 中切换模型。')
-    backend = options.get('rec_model_backend', _CN_OCR_DEFAULTS['rec_model_backend'])
-    if model_name not in available_pet_recognition_models(backend):
-        raise ValueError(f'当前 CnOCR 和 {backend} 后端不支持选择模型 {model_name}。')
-    options['rec_model_name'] = model_name
-    _write_config(path, config)
-
-
-def save_cnocr_detection_model(model_name: str, config_path: str | Path = CONFIG_PATH) -> None:
-    """Update the detector name in the shared YAML file using atomic replacement."""
-    path = Path(config_path).expanduser().resolve()
-    config = _read_config(path)
-    options = config.setdefault('cnocr', {})
-    if options.get('det_model_fp'):
-        raise ValueError('配置指定了自定义检测权重，请在 YAML 中切换模型。')
-    backend = options.get('det_model_backend', _CN_OCR_DEFAULTS['det_model_backend'])
-    if model_name not in available_detection_models(backend):
-        raise ValueError(f'当前 CnOCR 和 {backend} 后端不支持选择检测模型 {model_name}。')
-    options['det_model_name'] = model_name
-    _write_config(path, config)
-
-
 def _write_config(path, config):
     content = yaml.safe_dump(config, allow_unicode=True, sort_keys=False)
     user_data.write_bytes(path, content.encode('utf-8'))
@@ -267,6 +180,8 @@ def create_cnocr_engine():
     otherwise falls back cleanly to CPU inference (for AMD/Intel GPUs or CPU-only setups).
     """
     options = load_cnocr_config()
+    options['rec_model_name'] = _CN_OCR_DEFAULTS['rec_model_name']
+    options['det_model_name'] = _CN_OCR_DEFAULTS['det_model_name']
     options['rec_model_backend'] = 'onnx'
     options['det_model_backend'] = 'onnx'
     device = str(options.pop('device', 'cpu')).strip().lower()

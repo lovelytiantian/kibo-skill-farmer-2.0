@@ -22,10 +22,31 @@ class TaskManagerHotkeyTests(unittest.TestCase):
         for key in (
             'window_activation_delay', 'init_page_turn_interval', 'recognition_delay',
             'page_turn_interval', 'selection_delay', 'entry_delay', 'stop_hotkey',
+            'catalog_recognition_delay', 'catalog_page_turn_interval', 'catalog_detect_retries',
         ):
             self.assertIn(key, settings)
         self.assertTrue(settings['debug'])
         self.assertEqual(settings['stop_hotkey'], 'Ctrl+C')
+        self.assertEqual(settings['catalog_recognition_delay'], 2.0)
+        self.assertEqual(settings['catalog_page_turn_interval'], 2.0)
+        self.assertEqual(settings['catalog_detect_retries'], 5)
+
+    def test_load_settings_keeps_catalog_delays_above_ten_seconds(self):
+        manager = object.__new__(task_manager.TaskManager)
+        with tempfile.TemporaryDirectory() as directory, patch.object(
+                task_manager.user_data, 'SETTINGS_PATH', Path(directory) / 'settings.json'):
+            task_manager.user_data.write_json(task_manager.user_data.SETTINGS_PATH, {
+                'catalog_recognition_delay': 15,
+                'catalog_page_turn_interval': 12,
+                'recognition_delay': 1.5,
+                'stop_hotkey': 'Ctrl+Alt+F12',
+            })
+            settings = manager.load_settings()
+
+        self.assertEqual(settings['catalog_recognition_delay'], 15.0)
+        self.assertEqual(settings['catalog_page_turn_interval'], 12.0)
+        self.assertEqual(settings['recognition_delay'], 1.5)
+        self.assertEqual(settings['stop_hotkey'], 'Ctrl+Alt+F12')
 
     def test_parses_ctrl_c_stop_hotkey(self):
         self.assertEqual(task_manager._parse_hotkey('Ctrl+C'), (('ctrl',), ord('C')))

@@ -68,11 +68,11 @@ def write_json(path, data, *, replace=True):
 
 
 def save_settings(settings, path=SETTINGS_PATH):
-    """Keep keys from other versions; never overwrite unreadable settings."""
+    """Write the current settings document; never overwrite unreadable settings."""
     try:
         existing = read_json(path)
     except FileNotFoundError:
-        existing = {}
-    if not isinstance(existing, dict):
+        existing = None
+    if existing is not None and not isinstance(existing, dict):
         raise ValueError(f'设置文件不是 JSON 对象：{path}')
-    write_json(path, {**existing, **settings})
+    write_json(path, settings)

@@ -1,0 +1,51 @@
+{
+  "window": {
+    "title": "AzurPromilia",
+    "client_width": 1920,
+    "client_height": 1080
+  },
+  "coordinate_space": "window_client_pixels",
+  "reference_size": {
+    "width": 1920,
+    "height": 1080
+  },
+  "regions": {
+    "catalog_grid": {
+      "left": 136,
+      "top": 144,
+      "width": 1642,
+      "height": 786
+    },
+    "catalog_next_page": {
+      "left": 1832,
+      "top": 514,
+      "width": 48,
+      "height": 38
+    },
+    "catalog_overview_close": {
+      "left": 1844,
+      "top": 22,
+      "width": 50,
+      "height": 46
+    },
+    "catalog_task_title": {
+      "left": 1458,
+      "top": 446,
+      "width": 320,
+      "height": 40
+    },
+    "catalog_task_progress": {
+      "left": 1458,
+      "top": 474,
+      "width": 120,
+      "height": 40
+    },
+    "catalog_detail_close": {
+      "left": 1844,
+      "top": 22,
+      "width": 50,
+      "height": 46
+    }
+  },
+  "ocr": {}
+}

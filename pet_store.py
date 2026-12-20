@@ -25,54 +25,182 @@ def normalize_progress(raw):
         if not isinstance(name, str) or type(count) is not int or count < 0 or not normalize(name):
             raise ValueError(f'进度记录无效：{name}')
         key = normalize(name)
+        if key not in TASK_IDS:
+            raise ValueError(f'进度记录无效：{name}')
         progress[key] = max(progress.get(key, 0), count)
     return progress
 
 
+def _is_catalog_store(data):
+    return isinstance(data, dict) and (data.get('catalog_version') == 1 or isinstance(data.get('tasks'), list))
+
+
+def _task_location(task):
+    if task.get('page') is None or task.get('row') is None or task.get('column') is None:
+        return None
+    return task['page'], task['row'], task['column']
+
+
+def _tasks_from_views(data):
+    """Merge list fields into one catalog task row per fixed name."""
+    progress = normalize_progress(data.get('progress', {}))
+    unlocked = data.get('catalog_unlocked') or {}
+    located = {}
+    for record in data.get('records') or []:
+        name = normalize(record.get('name', ''))
+        if name in TASK_IDS and name not in located and _task_location(record) is not None:
+            located[name] = record
+    tasks = []
+    for name, ids in TASK_IDS.items():
+        task = {'name': name, 'ids': list(ids), 'progress': int(progress.get(name, 0))}
+        if name in unlocked:
+            task['unlocked'] = bool(unlocked[name])
+        record = located.get(name)
+        if record is not None:
+            task.update({
+                'id': record.get('id'),
+                'page': record['page'],
+                'row': record['row'],
+                'column': record['column'],
+                'viewport': record.get('viewport', 'top' if record['row'] <= 4 else 'bottom'),
+                'scan_order': record.get('scan_order', len(located)),
+            })
+        tasks.append(task)
+    return tasks
+
+
+def _views_from_tasks(tasks):
+    progress = {}
+    unlocked = {}
+    located = []
+    for task in tasks:
+        name = task['name']
+        progress[name] = task['progress']
+        if 'unlocked' in task:
+            unlocked[name] = task['unlocked']
+        if _task_location(task) is not None:
+            located.append(task)
+    located.sort(key=lambda task: (task.get('scan_order', 0), task['name']))
+    records = []
+    for order, task in enumerate(located):
+        records.append({
+            'id': task.get('id'),
+            'name': task['name'],
+            'page': task['page'],
+            'row': task['row'],
+            'column': task['column'],
+            'viewport': task.get('viewport', 'top' if task['row'] <= 4 else 'bottom'),
+            'scan_order': order,
+        })
+    views = {'progress': progress, 'records': records}
+    if unlocked:
+        views['catalog_unlocked'] = unlocked
+    return views
+
+
+def _catalog_disk_payload(data):
+    if any(key in data for key in ('progress', 'records', 'catalog_unlocked')):
+        tasks = _tasks_from_views(data)
+    else:
+        tasks = data['tasks']
+    payload = {
+        'schema_version': 1,
+        'catalog_version': 1,
+        'initialized': bool(data.get('initialized')),
+        'tasks': tasks,
+    }
+    for key in ('window', 'scan_order', 'scan_includes_empty_slots'):
+        if key in data:
+            payload[key] = data[key]
+    return payload
+
+
 def validate_pet_data(data):
-    if (not isinstance(data, dict) or data.get('schema_version') != 1
-            or not isinstance(data.get('records'), list)
+    if not isinstance(data, dict) or data.get('schema_version') != 1:
+        raise ValueError('宠物数据格式无效。')
+    if isinstance(data.get('tasks'), list):
+        names = []
+        for task in data['tasks']:
+            if not isinstance(task, dict) or task.get('name') not in TASK_IDS:
+                raise ValueError('宠物数据格式无效。')
+            if type(task.get('progress')) is not int or task['progress'] < 0:
+                raise ValueError(f'进度记录无效：{task.get("name")}')
+            if 'unlocked' in task and not isinstance(task['unlocked'], bool):
+                raise ValueError('图鉴解锁状态无效。')
+            if _task_location(task) is not None and any(
+                    type(task.get(field)) is not int for field in ('page', 'row', 'column')):
+                raise ValueError('宠物位置无效。')
+            names.append(task['name'])
+        if len(names) != len(set(names)) or set(names) != set(TASK_IDS):
+            raise ValueError('本地图鉴名单不完整，请检查任务文件。')
+        return
+    if data.get('catalog_version') == 1:
+        if (not isinstance(data.get('records'), list)
+                or not all(isinstance(record, dict) for record in data['records'])):
+            raise ValueError('宠物数据格式无效。')
+        normalize_progress(data.get('progress', {}))
+        unlocked = data.get('catalog_unlocked')
+        if unlocked is not None:
+            if not isinstance(unlocked, dict) or set(unlocked) - set(TASK_IDS) or not all(
+                    isinstance(value, bool) for value in unlocked.values()):
+                raise ValueError('图鉴解锁状态无效。')
+        return
+    if (not isinstance(data.get('records'), list)
             or not all(isinstance(record, dict) for record in data['records'])):
         raise ValueError('宠物数据格式无效。')
-    # Validate without rewriting keys, dropping unlocated tasks or capping counts.
-    normalize_progress(data.get('progress', {}))
-    unlocked = data.get('catalog_unlocked')
-    if unlocked is not None:
-        if not isinstance(unlocked, dict) or set(unlocked) - set(TASK_IDS) or not all(
-                isinstance(value, bool) for value in unlocked.values()):
-            raise ValueError('图鉴解锁状态无效。')
 
 
 def load_pet_data(path=PET_DATA_PATH):
     try:
         data = read_json(path)
     except FileNotFoundError:
-        return {'schema_version': 1, 'initialized': False, 'records': [], 'progress': {}}
+        return {
+            'schema_version': 1, 'catalog_version': 1, 'initialized': False,
+            'records': [], 'progress': dict.fromkeys(TASK_IDS, 0),
+        }
     validate_pet_data(data)
+    if _is_catalog_store(data):
+        if not isinstance(data.get('tasks'), list):
+            data['tasks'] = _tasks_from_views(data)
+        data.update(_views_from_tasks(data['tasks']))
     return data
 
 
 def save_pet_data(path, data):
     validate_pet_data(data)
+    if _is_catalog_store(data):
+        payload = _catalog_disk_payload(data)
+        validate_pet_data(payload)
+        write_json(path, payload)
+        return
     write_json(path, data)
+
+
+def _fresh_catalog():
+    return {
+        'schema_version': 1, 'catalog_version': 1, 'initialized': False,
+        'records': [], 'progress': dict.fromkeys(TASK_IDS, 0),
+    }
 
 
 def initialize_catalog(path=PET_DATA_PATH):
     """Install the complete fixed roster once. Never reset it on a normal restart."""
-    data = load_pet_data(path)
-    if data.get('catalog_version') == 1:
-        if set(data['progress']) != set(TASK_IDS):
-            raise ValueError('本地图鉴名单不完整，请检查任务文件。')
-        return
     if len(SPECIES) != 216 or len(TASK_IDS) != 214:
-        raise ValueError('内置图鉴不完整，未替换旧数据。')
-    # Publish the whole new roster before retiring obsolete split-format files.
-    save_pet_data(path, {
-        'schema_version': 1, 'catalog_version': 1, 'initialized': False,
-        'records': [], 'progress': dict.fromkeys(TASK_IDS, 0),
-    })
-    for old in (path.parent / 'pet_progress.json', path.parent / 'ocr_debug' / 'pet_index.json'):
-        old.unlink(missing_ok=True)
+        raise ValueError('内置图鉴不完整。')
+    try:
+        raw = read_json(path)
+    except FileNotFoundError:
+        raw = None
+    if raw is None or not _is_catalog_store(raw):
+        save_pet_data(path, _fresh_catalog())
+        for old in (path.parent / 'pet_progress.json', path.parent / 'ocr_debug' / 'pet_index.json'):
+            old.unlink(missing_ok=True)
+        return
+    data = load_pet_data(path)
+    if set(data['progress']) != set(TASK_IDS):
+        raise ValueError('本地图鉴名单不完整，请检查任务文件。')
+    if not isinstance(raw.get('tasks'), list) or any(key in raw for key in ('progress', 'records', 'catalog_unlocked')):
+        save_pet_data(path, data)
 
 
 def load_progress(path=PET_DATA_PATH):
@@ -117,7 +245,9 @@ def catalog_draft_path(path, scan_id=None):
 def cleanup_drafts(path):
     """Clean abandoned scan files, leaving other active instances alone."""
     cutoff = time.time() - 86400
-    pattern = re.compile(re.escape(path.stem) + r'(?:\.[0-9a-f]{32})?\.draft\.json(?:\.\w+\.tmp)?')
+    pattern = re.compile(
+        re.escape(path.stem) + r'(?:\.[0-9a-f]{32})?(?:\.catalog)?\.draft\.json(?:\.\w+\.tmp)?'
+    )
     for item in path.parent.glob(f'{path.stem}*.draft.json*'):
         if pattern.fullmatch(item.name) and item.is_file() and item.stat().st_mtime < cutoff:
             item.unlink(missing_ok=True)
@@ -147,6 +277,14 @@ def load_catalog_draft(path):
     return data
 
 
+def apply_catalog_entry(path, entry):
+    """Write one scanned catalog result immediately. Skip and error leave the row unchanged."""
+    if entry.get('status') in {'skipped', 'error'}:
+        return False
+    commit_catalog_scan(path, [entry])
+    return True
+
+
 def commit_catalog_scan(path, entries):
     """Catalog OCR updates counts and unlock flags, never warehouse positions."""
     data = load_pet_data(path)
@@ -157,7 +295,7 @@ def commit_catalog_scan(path, entries):
     unlocked = dict(data.get('catalog_unlocked') or {})
     updated = 0
     for entry in entries:
-        if entry.get('status') == 'skipped':
+        if entry.get('status') in {'skipped', 'error'}:
             continue
         name = entry['name']
         if entry['status'] == 'locked':
@@ -169,7 +307,7 @@ def commit_catalog_scan(path, entries):
             unlocked[name] = True
             updated += 1
     if not updated:
-        raise ValueError('草稿没有可写入的图鉴进度。')
+        raise ValueError('没有可写入的图鉴进度。')
     data['progress'] = progress
     data['catalog_unlocked'] = unlocked
     save_pet_data(path, data)
@@ -236,34 +374,16 @@ def _validate_index(data):
     if data.get('initialized') is not True:
         raise ValueError('宠物索引格式无效或尚未初始化。')
     records = data['records']
-    if not records:
-        raise ValueError('宠物索引没有扫描记录。')
     allowed_rows = {'top': range(1, 5), 'bottom': range(5, 7)}
     for order, record in enumerate(records):
         if record.get('scan_order') != order or not isinstance(record.get('name'), str):
             raise ValueError('宠物索引扫描顺序或名称无效。')
         if type(record.get('page')) is not int or record['page'] < 1:
             raise ValueError('宠物栏号无效。')
-        if ('row' not in record and 'column' not in record
-                and type(record.get('x')) is int and type(record.get('y')) is int):
-            continue  # Older versions stored absolute client coordinates.
         if any(type(record.get(field)) is not int for field in ('row', 'column')):
             raise ValueError('宠物行号或列号无效。')
         viewport = record.get('viewport', 'top')
         row = record['row']
-        if viewport == 'bottom' and row in (1, 2):
-            row += 4  # Legacy rows relative to the scrolled viewport.
         if (not isinstance(viewport, str) or row not in allowed_rows.get(viewport, ())
                 or not 1 <= record['column'] <= COLUMNS):
             raise ValueError('宠物行号或列号超出有效范围。')
-        record['row'] = row
-
-
-def rename_index_task(old_name: str, new_name: str, path=PET_DATA_PATH):
-    data = load_index(path)
-    old_key = normalize(old_name)
-    new_key = normalize(new_name)
-    for record in data['records']:
-        if normalize(record['name']) == old_key:
-            record['name'] = new_key
-    save_pet_data(path, data)

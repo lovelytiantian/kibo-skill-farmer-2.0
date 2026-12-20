@@ -47,6 +47,11 @@ class WarehouseTests(unittest.TestCase):
         title, size, regions = select_pets.load_config(path)
         self.assertEqual(size, (1920, 1080))
         self.assertEqual(len(regions), 17)
+        catalog_path = self.directory / 'ocr_debug' / 'catalog_regions.json'
+        self.assertTrue(catalog_path.is_file())
+        _, catalog_size, catalog_regions = select_pets.load_config(catalog_path)
+        self.assertEqual(catalog_size, (1920, 1080))
+        self.assertEqual(len(catalog_regions), 6)
         warehouse_ui.save_regions(path, title, (1280, 720), {
             'pet_page_number': {'left': 20, 'top': 30, 'width': 20, 'height': 20}})
         desktop.prepare_profiles(None, self.directory)
@@ -55,20 +60,19 @@ class WarehouseTests(unittest.TestCase):
         regions.pop('pet_page_number')
         self.assertEqual(changed, regions)
 
-    def test_failed_or_declined_upgrade_preserves_old_data(self):
-        pet_store.save_progress(self.path, {'旧记录': 47})
-        old = self.path.read_bytes()
+    def test_old_database_is_replaced_by_the_fixed_catalog(self):
+        user_data.write_json(self.path, {
+            'schema_version': 1, 'initialized': True, 'records': [],
+            'progress': {'旧记录': 47},
+        })
         legacy = self.directory / 'pet_progress.json'
         user_data.write_json(legacy, {'旧记录': 47})
-        with patch.object(desktop.messagebox, 'askokcancel', return_value=False):
-            self.assertFalse(desktop.prepare_profiles(None, self.directory))
-        with patch.object(Path, 'replace', side_effect=PermissionError), self.assertRaises(PermissionError):
-            pet_store.initialize_catalog(self.path)
-        self.assertEqual(self.path.read_bytes(), old)
-        self.assertTrue(legacy.exists())
-        pet_store.initialize_catalog(self.path)
+        desktop.prepare_profiles(None, self.directory)
         self.assertFalse(legacy.exists())
         self.assertEqual(pet_store.load_progress(self.path), dict.fromkeys(pet_catalog.TASK_IDS, 0))
+        stored = pet_store.read_json(self.path)
+        self.assertEqual(stored['catalog_version'], 1)
+        self.assertEqual([task['name'] for task in stored['tasks']], list(pet_catalog.TASK_IDS))
 
     def test_import_replaces_locations_not_counts_or_task_names(self):
         pet_store.initialize_catalog(self.path)
@@ -111,16 +115,8 @@ class WarehouseTests(unittest.TestCase):
         self.assertFalse(current.exists())
         self.assertEqual(self.path.read_bytes(), old)
 
-    def test_catalog_button_only_displays_placeholder(self):
-        with (patch.object(warehouse_ui.messagebox, 'showinfo') as info,
-              patch.object(warehouse_ui.calibration, 'capture_for_region_picker') as capture,
-              patch.object(warehouse_ui.calibration, 'activate_window') as activate,
-              patch.object(user_data, 'write_bytes') as write):
-            warehouse_ui.initialize_catalog(None)
-            info.assert_called_once_with('图鉴初始化', '暂未开放', parent=None)
-            capture.assert_not_called()
-            activate.assert_not_called()
-            write.assert_not_called()
+    def test_catalog_placeholder_entry_is_removed(self):
+        self.assertFalse(hasattr(warehouse_ui, 'initialize_catalog'))
 
     def make_manager(self):
         pet_store.initialize_catalog(self.path)
@@ -132,6 +128,29 @@ class WarehouseTests(unittest.TestCase):
         root.withdraw()
         self.addCleanup(root.destroy)
         return task_manager.TaskManager(root)
+
+    def assert_dialog_over_parent(self, parent, dialog):
+        dialog.update_idletasks()
+        parent.update_idletasks()
+        dialog_cx = dialog.winfo_rootx() + dialog.winfo_width() // 2
+        dialog_cy = dialog.winfo_rooty() + dialog.winfo_height() // 2
+        if parent.winfo_viewable():
+            target_cx = parent.winfo_rootx() + parent.winfo_width() // 2
+            target_cy = parent.winfo_rooty() + parent.winfo_height() // 2
+        else:
+            target_cx = dialog.winfo_screenwidth() // 2
+            target_cy = dialog.winfo_screenheight() // 2
+        self.assertGreaterEqual(target_cx, dialog.winfo_rootx())
+        self.assertLessEqual(target_cx, dialog.winfo_rootx() + dialog.winfo_width())
+        self.assertGreaterEqual(target_cy, dialog.winfo_rooty())
+        self.assertLessEqual(target_cy, dialog.winfo_rooty() + dialog.winfo_height())
+        if (dialog.winfo_width() < parent.winfo_width()
+                and dialog.winfo_height() < parent.winfo_height()):
+            self.assertLess(abs(dialog_cx - target_cx), 120)
+            self.assertLess(abs(dialog_cy - target_cy), 120)
+        if (parent.winfo_viewable() and dialog.winfo_width() < dialog.winfo_screenwidth() - 80
+                and (parent.winfo_rootx() > 40 or parent.winfo_rooty() > 40)):
+            self.assertFalse(dialog.winfo_rootx() <= 8 and dialog.winfo_rooty() <= 8)
 
     def test_main_window_follows_player_workflow_order(self):
         manager = self.make_manager()
@@ -150,6 +169,7 @@ class WarehouseTests(unittest.TestCase):
         for frame in (manager.game_frame, manager.catalog_frame, manager.list_frame, manager.warehouse_frame):
             self.assertEqual(str(frame.cget('style')), 'MainSection.TLabelframe')
         self.assertEqual(manager.catalog_calibrate_button.cget('text'), '图鉴区域标定')
+        self.assertEqual(manager.catalog_scan_settings_button.cget('text'), '图鉴数据扫描设置')
         self.assertEqual(manager.catalog_scan_button.cget('text'), '图鉴数据扫描')
         self.assertEqual(manager.warehouse_calibrate_button.cget('text'), '仓库区域标定')
         self.assertEqual(manager.warehouse_scan_settings_button.cget('text'), '仓库数据扫描设置')
@@ -182,20 +202,20 @@ class WarehouseTests(unittest.TestCase):
         self.assertFalse(hasattr(manager, 'delete_tasks_button'))
         self.assertLess(manager.warehouse_scan_settings_button.winfo_rootx(),
                         manager.warehouse_scan_button.winfo_rootx())
-        with (patch.object(warehouse_ui.messagebox, 'showinfo') as info,
+        with (patch.object(manager, 'open_catalog_calibration') as catalog_editor,
+              patch.object(manager, 'scan_catalog') as catalog_scan_start,
               patch.object(manager, 'open_region_editor') as editor):
             manager.catalog_calibrate_button.invoke()
-            info.assert_called_once_with('图鉴区域标定', '暂未开放', parent=manager.root)
+            catalog_editor.assert_called_once()
             manager.catalog_scan_button.invoke()
-            self.assertEqual(info.call_args.args, ('图鉴数据扫描', '暂未开放'))
-            editor.assert_not_called()
+            catalog_scan_start.assert_called_once()
             manager.warehouse_calibrate_button.invoke()
             editor.assert_called_once()
         for running in (True, False):
             manager._set_running(running, '')
-            for button in (manager.catalog_calibrate_button, manager.catalog_scan_button,
-                           manager.warehouse_calibrate_button, manager.warehouse_scan_settings_button,
-                           manager.warehouse_scan_button):
+            for button in (manager.catalog_calibrate_button, manager.catalog_scan_settings_button,
+                           manager.catalog_scan_button, manager.warehouse_calibrate_button,
+                           manager.warehouse_scan_settings_button, manager.warehouse_scan_button):
                 self.assertEqual(button.instate(['disabled']), running)
 
     def test_warehouse_scan_settings_replaces_old_settings_dialog(self):
@@ -225,16 +245,22 @@ class WarehouseTests(unittest.TestCase):
         self.assertIn('强制停止快捷键', labels)
         self.assertIn('保存并退出', labels)
         self.assertNotIn('保存设置', labels)
+        self.assertNotIn('CnOCR 识别模型', labels)
+        self.assertNotIn('CnOCR 检测模型', labels)
+        self.assertIn('宠物名称最低置信度（0～1）', labels)
         self.assertTrue(manager.settings['debug'])
         self.assertEqual(manager.settings['stop_hotkey'], 'Ctrl+C')
         self.assertTrue(any('CPU 推理' in text or 'GPU 推理' in text for text in labels))
         dialog.update()
         self.assertLess(dialog.winfo_width(), 1000)
         self.assertLess(dialog.winfo_height(), 750)
+        self.assert_dialog_over_parent(manager.root, dialog)
         dialog.destroy()
 
     def test_warehouse_scan_button_starts_without_dialog_and_calibration_uses_screenshot_editor(self):
         manager = self.make_manager()
+        manager.root.deiconify()
+        manager.root.update()
         with patch.object(manager, 'initialize') as start:
             manager.warehouse_scan_button.invoke()
             start.assert_called_once_with()
@@ -266,6 +292,7 @@ class WarehouseTests(unittest.TestCase):
                        if isinstance(window, tk.Toplevel) and window.winfo_exists()]
             self.assertEqual([dialog.title() for dialog in dialogs], ['仓库区域标定'])
             dialog = dialogs[0]
+            self.assert_dialog_over_parent(manager.root, dialog)
             labels = texts(dialog)
             self.assertIn('截取游戏画面', labels)
             self.assertIn('预览界面，请确保您的游戏界面与预览界面一致，然后点击截图按钮！', labels)

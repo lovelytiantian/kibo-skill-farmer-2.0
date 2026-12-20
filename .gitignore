@@ -6,9 +6,11 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 
-# Local progress and diagnostics; keep the calibration profile.
+# Local progress, settings and diagnostics; keep the calibration profile.
 /pet_data.json
 /pet_progress.json
+/settings.json
 /ocr_debug/*
 !/ocr_debug/regions.json
+!/ocr_debug/catalog_regions.json
 *.log
