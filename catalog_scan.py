@@ -169,6 +169,13 @@ def _ocr_line(image, box, ocr_engine, min_confidence, accept=None):
     ]
     if usable:
         return max(usable, key=lambda item: item[1])
+    readable = [
+        (text, score) for text, score in candidates
+        if score >= min_confidence
+    ]
+    if readable and accept is not None:
+        preview, score = max(readable, key=lambda item: item[1])
+        raise ValueError(f'文字识别结果无法解析：{preview} ({score:.2f})')
     preview = candidates[0][0] if candidates else '空'
     score = candidates[0][1] if candidates else 0.0
     raise ValueError(f'文字识别置信度不足：{preview} ({score:.2f})')

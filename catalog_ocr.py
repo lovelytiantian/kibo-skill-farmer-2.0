@@ -105,7 +105,13 @@ def parse_task_texts(title, progress=''):
             stage = parse_title_stage(title)
         except ValueError:
             stage = None
-        if stage is None or int(fraction.group(2)) != stage:
+        if stage is None:
+            # A wrapped stage-50 title can lose its trailing `50次`, so the
+            # title looks finished. The fraction still carries the real count.
+            if not SKILL_TITLE_RE.search(compact_title):
+                raise ValueError('标题阶段与进度分母不一致。')
+            return count
+        if int(fraction.group(2)) != stage:
             raise ValueError('标题阶段与进度分母不一致。')
         return count
     same_line_done = (
@@ -134,11 +140,18 @@ def parse_task_panel(lines):
     if start is None:
         raise ValueError('无法识别任务标题：' + ' '.join(cleaned))
     title = cleaned[start]
-    progress = ''
-    if start + 1 < len(cleaned):
-        nxt = cleaned[start + 1]
-        if PROGRESS_RE.fullmatch(_compact_ocr(nxt)) or DONE_RE.fullmatch(_compact_ocr(nxt)):
-            progress = nxt
+    fraction = ''
+    done = ''
+    for line in cleaned[start + 1:]:
+        if SKILL_TITLE_RE.search(line):
+            break
+        compact = _compact_ocr(line)
+        if PROGRESS_RE.fullmatch(compact):
+            fraction = line
+            break
+        if not done and DONE_RE.fullmatch(compact):
+            done = line
+    progress = fraction or done
     return parse_task_texts(title, progress), title, progress or title
 
 

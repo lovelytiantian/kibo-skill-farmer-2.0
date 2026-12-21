@@ -35,14 +35,30 @@ class CatalogParserTests(unittest.TestCase):
             catalog_ocr.parse_task_panel(['累计释放小芽狐主动战斗技能3次', '0/3'])[0], 0)
         self.assertEqual(
             catalog_ocr.parse_task_panel(['累计释放嘟噜主动战斗技能50次'])[0], 50)
+        self.assertEqual(
+            catalog_ocr.parse_task_texts('累计释放旋风鹰主动战斗技能', '49/50'), 49)
+        self.assertEqual(
+            catalog_ocr.parse_task_panel([
+                '累计释放旋风鹰主动战斗技能', '50次', '49/50',
+            ])[0],
+            49,
+        )
+        self.assertEqual(
+            catalog_ocr.parse_task_panel([
+                '累计释放旋风鹰主动战斗技能', '0次', '49/50', '将旋风鹰的等级提升至60级',
+            ])[0],
+            49,
+        )
 
     def test_invalid_progress_or_mismatched_title_fails(self):
         with self.assertRaises(ValueError):
             catalog_ocr.parse_progress_line('5/20')
         with self.assertRaises(ValueError):
             catalog_ocr.parse_task_texts('累计释放蓬尾狐主动战斗技能3次', '1/10')
-        with self.assertRaises(ValueError):
-            catalog_ocr.parse_task_texts('累计释放萝冠灵狐主动战斗技能', '0/3')
+        self.assertEqual(
+            catalog_ocr.parse_task_texts('累计释放萝冠灵狐主动战斗技能', '0/3'), 0)
+        self.assertEqual(
+            catalog_ocr.parse_task_texts('累计释放旋风鹰主动战斗技能50次', '49/50'), 49)
 
     def test_numbers_skip_only_shared_ocr_collisions(self):
         self.assertEqual(catalog_ocr.catalog_number('NO.1'), '001')
