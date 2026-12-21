@@ -434,6 +434,7 @@ class CatalogUiTests(unittest.TestCase):
         self.assertEqual(self.manager.settings['catalog_recognition_delay'], 2.0)
         self.assertEqual(self.manager.settings['catalog_page_turn_interval'], 2.0)
         self.assertEqual(self.manager.settings['catalog_detect_retries'], 5)
+        self.assertEqual(self.manager.settings['catalog_min_confidence'], 0.5)
         self.manager.root.deiconify()
         self.manager.root.update()
         self.manager.catalog_scan_settings_button.invoke()
@@ -450,6 +451,7 @@ class CatalogUiTests(unittest.TestCase):
                 collect(child)
         collect(dialog)
         self.assertIn('重试次数', labels)
+        self.assertIn('文字识别最低置信度（0～1）', labels)
         dialog.update_idletasks()
         parent = self.manager.root
         dialog_cx = dialog.winfo_rootx() + dialog.winfo_width() // 2

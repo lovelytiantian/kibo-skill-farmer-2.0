@@ -24,7 +24,6 @@ from catalog_ocr import (
     parse_title_stage, task_name_for_number,
 )
 from migration import initialize_user_data
-from ocr_config import load_pet_name_confidence
 from pet_store import PET_DATA_PATH, apply_catalog_entry
 
 LOGGER = logging.getLogger('catalog_scan')
@@ -40,6 +39,7 @@ PAGE_LIMIT = 20
 DEFAULT_RECOGNITION_DELAY = 2.0
 DEFAULT_PAGE_TURN_INTERVAL = 2.0
 DEFAULT_DETECT_RETRIES = 5
+DEFAULT_MIN_CONFIDENCE = 0.5
 DEFAULT_WINDOW_ACTIVATION_DELAY = 0.4
 CATALOG_REGIONS = (
     ('catalog_grid', '框选：图鉴卡片网格（含 7×3 全部卡片）'),
@@ -77,6 +77,14 @@ def _progress_ok(text, title):
     try:
         parse_task_texts(title, text)
         parse_progress_line(text, stage=parse_title_stage(title))
+    except ValueError:
+        return False
+    return True
+
+
+def _progress_readable(text):
+    try:
+        parse_progress_line(text)
     except ValueError:
         return False
     return True
@@ -150,15 +158,27 @@ def read_first_skill_task(image, regions, ocr_engine, min_confidence):
             return title, progress_text, progress
         except ValueError:
             pass
-    title, _ = _ocr_line(
-        image, regions['catalog_task_title'], ocr_engine, min_confidence,
-        accept=_title_ok,
-    )
+    title = ''
+    try:
+        title, _ = _ocr_line(
+            image, regions['catalog_task_title'], ocr_engine, min_confidence,
+            accept=_title_ok,
+        )
+    except ValueError:
+        title = ''
+    if title:
+        progress_text, _ = _ocr_line(
+            image, regions['catalog_task_progress'], ocr_engine, min_confidence,
+            accept=lambda text: _progress_ok(text, title),
+        )
+        return title, progress_text, parse_task_texts(title, progress_text)
+    # The overview number already identifies the pet. A clear progress line is
+    # enough when the detail title crop is misread.
     progress_text, _ = _ocr_line(
         image, regions['catalog_task_progress'], ocr_engine, min_confidence,
-        accept=lambda text: _progress_ok(text, title),
+        accept=_progress_readable,
     )
-    return title, progress_text, parse_task_texts(title, progress_text)
+    return title, progress_text, parse_progress_line(progress_text)
 
 
 def _ocr_line(image, box, ocr_engine, min_confidence, accept=None):
@@ -185,7 +205,7 @@ def scan_catalog(hwnd, title, size, regions, ocr_engine, *,
                  recognition_delay=DEFAULT_RECOGNITION_DELAY,
                  page_turn_interval=DEFAULT_PAGE_TURN_INTERVAL,
                  detect_retries=DEFAULT_DETECT_RETRIES,
-                 min_confidence=0.5, max_pages=DEFAULT_PAGES, debug=False,
+                 min_confidence=DEFAULT_MIN_CONFIDENCE, max_pages=DEFAULT_PAGES, debug=False,
                  index_path=PET_DATA_PATH, scan_id=None, emit=print, sleep=time.sleep,
                  region_size=calibration.REFERENCE_SIZE,
                  capture=None, click=None):
@@ -369,6 +389,7 @@ def main():
     parser.add_argument('--page-turn-interval', type=float, default=DEFAULT_PAGE_TURN_INTERVAL)
     parser.add_argument('--recognition-delay', type=float, default=DEFAULT_RECOGNITION_DELAY)
     parser.add_argument('--detect-retries', type=int, default=DEFAULT_DETECT_RETRIES)
+    parser.add_argument('--min-confidence', type=float, default=DEFAULT_MIN_CONFIDENCE)
     parser.add_argument('--window-activation-delay', type=float, default=DEFAULT_WINDOW_ACTIVATION_DELAY)
     parser.add_argument('--window-title')
     parser.add_argument('--hwnd', type=int)
@@ -423,7 +444,9 @@ def main():
             time.sleep(args.window_activation_delay)
         if calibration.foreground_window() != hwnd:
             raise RuntimeError('游戏窗口激活失败，请确认窗口未最小化且可置前。')
-        min_confidence = min(0.5, load_pet_name_confidence())
+        min_confidence = float(args.min_confidence)
+        if not math.isfinite(min_confidence) or not 0 <= min_confidence <= 1:
+            raise ValueError('文字识别最低置信度必须在 0 到 1 之间。')
         ocr_engine = select_pets.get_ocr_engine()
         size = calibration.validate_resolution(calibration.client_size(hwnd))
         emit(

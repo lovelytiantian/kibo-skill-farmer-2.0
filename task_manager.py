@@ -511,6 +511,7 @@ class TaskManager:
             'catalog_recognition_delay': catalog_scan.DEFAULT_RECOGNITION_DELAY,
             'catalog_page_turn_interval': catalog_scan.DEFAULT_PAGE_TURN_INTERVAL,
             'catalog_detect_retries': catalog_scan.DEFAULT_DETECT_RETRIES,
+            'catalog_min_confidence': catalog_scan.DEFAULT_MIN_CONFIDENCE,
             'init_page_turn_interval': select_pets.DEFAULT_PAGE_TURN_INTERVAL,
             'page_turn_interval': select_pets.DEFAULT_PAGE_TURN_INTERVAL,
             'window_activation_delay': pet_initializer.DEFAULT_WINDOW_ACTIVATION_DELAY,
@@ -534,6 +535,7 @@ class TaskManager:
             data.setdefault('catalog_recognition_delay', defaults['catalog_recognition_delay'])
             data.setdefault('catalog_page_turn_interval', defaults['catalog_page_turn_interval'])
             data.setdefault('catalog_detect_retries', defaults['catalog_detect_retries'])
+            data.setdefault('catalog_min_confidence', defaults['catalog_min_confidence'])
             image_match_confidence = float(data.get(
                 'image_match_confidence', defaults['image_match_confidence']))
             if (not math.isfinite(image_match_confidence)
@@ -544,7 +546,8 @@ class TaskManager:
                 for key in defaults if key not in (
                     'stop_hotkey', 'debug', 'humanize', 'esc_retry_count', 'image_match_confidence',
                     'max_pages', 'catalog_max_pages', 'catalog_detect_retries',
-                    'catalog_recognition_delay', 'catalog_page_turn_interval')
+                    'catalog_recognition_delay', 'catalog_page_turn_interval',
+                    'catalog_min_confidence')
             }
             if any(not select_pets.valid_delay(key, delay) for key, delay in delays.items()):
                 raise ValueError
@@ -567,6 +570,11 @@ class TaskManager:
                 'catalog_detect_retries', defaults['catalog_detect_retries'])
             if type(catalog_detect_retries) is not int or catalog_detect_retries < 1:
                 catalog_detect_retries = defaults['catalog_detect_retries']
+            catalog_min_confidence = float(data.get(
+                'catalog_min_confidence', defaults['catalog_min_confidence']))
+            if (not math.isfinite(catalog_min_confidence)
+                    or not 0 <= catalog_min_confidence <= 1):
+                catalog_min_confidence = defaults['catalog_min_confidence']
             if type(esc_retry_count) is not int or esc_retry_count < 1:
                 raise ValueError
             stop_hotkey = data.get('stop_hotkey', defaults['stop_hotkey'])
@@ -581,6 +589,7 @@ class TaskManager:
                 **defaults, **delays, 'esc_retry_count': esc_retry_count, 'max_pages': max_pages,
                 'catalog_max_pages': catalog_max_pages,
                 'catalog_detect_retries': catalog_detect_retries,
+                'catalog_min_confidence': catalog_min_confidence,
                 'debug': debug, 'humanize': humanize, 'stop_hotkey': stop_hotkey,
                 'image_match_confidence': image_match_confidence,
             }
@@ -1461,6 +1470,7 @@ class TaskManager:
         interval_var = tk.StringVar(value=str(self.settings['catalog_page_turn_interval']))
         retries_var = tk.StringVar(value=str(self.settings['catalog_detect_retries']))
         pages_var = tk.StringVar(value=str(self.settings['catalog_max_pages']))
+        confidence_var = tk.StringVar(value=str(self.settings['catalog_min_confidence']))
         debug_var = tk.BooleanVar(value=self.settings['debug'])
         hotkey_var = tk.StringVar(value=self.settings['stop_hotkey'])
         rows = (
@@ -1469,12 +1479,13 @@ class TaskManager:
             ('重试次数', retries_var),
             ('图鉴最多页数', pages_var),
             ('强制停止快捷键', hotkey_var),
+            ('文字识别最低置信度（0～1）', confidence_var),
         )
         for row, (label, variable) in enumerate(rows):
             ttk.Label(frame, text=label).grid(row=row, column=0, sticky='w', padx=(0, 8), pady=4)
             ttk.Entry(frame, textvariable=variable, width=12).grid(row=row, column=1, sticky='w', pady=4)
         ttk.Checkbutton(frame, text='debug（生成 OCR 日志和裁剪图片）',
-                        variable=debug_var).grid(row=5, column=0, columnspan=2, sticky='w', pady=4)
+                        variable=debug_var).grid(row=6, column=0, columnspan=2, sticky='w', pady=4)
 
         def save():
             try:
@@ -1482,17 +1493,21 @@ class TaskManager:
                 interval = float(interval_var.get())
                 retries = int(retries_var.get())
                 pages = int(pages_var.get())
+                confidence = float(confidence_var.get())
                 if (not math.isfinite(delay) or delay < 0 or not math.isfinite(interval) or interval < 0
-                        or retries < 1 or not 1 <= pages <= catalog_scan.PAGE_LIMIT):
+                        or retries < 1 or not 1 <= pages <= catalog_scan.PAGE_LIMIT
+                        or not math.isfinite(confidence) or not 0 <= confidence <= 1):
                     raise ValueError
                 stop_hotkey = hotkey_var.get().strip()
                 _parse_hotkey(stop_hotkey)
             except ValueError:
-                messagebox.showwarning('设置无效', '请填写有效的延迟、重试次数、页数和快捷键。', parent=dialog)
+                messagebox.showwarning(
+                    '设置无效', '请填写有效的延迟、重试次数、页数、置信度和快捷键。', parent=dialog)
                 return
             self.settings.update(
                 catalog_recognition_delay=delay, catalog_page_turn_interval=interval,
                 catalog_detect_retries=retries, catalog_max_pages=pages,
+                catalog_min_confidence=confidence,
                 debug=bool(debug_var.get()), stop_hotkey=stop_hotkey,
             )
             user_data.save_settings(self.settings)
@@ -1504,13 +1519,14 @@ class TaskManager:
             interval_var.set(str(defaults['catalog_page_turn_interval']))
             retries_var.set(str(defaults['catalog_detect_retries']))
             pages_var.set(str(defaults['catalog_max_pages']))
+            confidence_var.set(str(defaults['catalog_min_confidence']))
             debug_var.set(defaults['debug'])
             hotkey_var.set(defaults['stop_hotkey'])
 
         ttk.Button(frame, text='恢复默认值', command=restore_defaults).grid(
-            row=6, column=0, sticky='w', pady=(8, 0))
+            row=7, column=0, sticky='w', pady=(8, 0))
         ttk.Button(frame, text='保存并退出', command=save).grid(
-            row=6, column=1, sticky='e', pady=(8, 0))
+            row=7, column=1, sticky='e', pady=(8, 0))
         dialog.deiconify()
         calibration.place_over_parent(dialog, self.root)
         dialog.lift()
@@ -1542,6 +1558,7 @@ class TaskManager:
                 '--page-turn-interval', str(self.settings['catalog_page_turn_interval']),
                 '--recognition-delay', str(self.settings['catalog_recognition_delay']),
                 '--detect-retries', str(self.settings['catalog_detect_retries']),
+                '--min-confidence', str(self.settings['catalog_min_confidence']),
                 '--window-activation-delay', str(self.settings['window_activation_delay']),
                 '--window-title', selected[1],
                 '--run-dir', str(run_dir),
