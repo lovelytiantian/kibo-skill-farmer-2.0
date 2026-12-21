@@ -335,6 +335,97 @@ class WarehouseTests(unittest.TestCase):
         self.assertTrue(saved['humanize'])
         self.assertFalse(dialog.winfo_exists())
 
+    def test_restore_default_buttons_reset_the_five_setting_dialogs(self):
+        manager = self.make_manager()
+        manager.root.deiconify()
+        manager.root.update()
+        defaults = manager.factory_settings()
+        manager.settings['entry_delay'] = 0.45
+        manager.settings['humanize'] = True
+        manager.settings['catalog_recognition_delay'] = 3.5
+        manager.settings['recognition_delay'] = 1.6
+        user_data.save_settings(manager.settings, self.directory / 'settings.json')
+
+        def buttons(dialog):
+            found = []
+
+            def collect(widget):
+                try:
+                    if isinstance(widget, ttk.Button):
+                        found.append(widget)
+                except tk.TclError:
+                    pass
+                for child in widget.winfo_children():
+                    collect(child)
+
+            collect(dialog)
+            return found
+
+        def open_dialog(button, title):
+            button.invoke()
+            manager.root.update()
+            return next(window for window in manager.root.winfo_children()
+                        if isinstance(window, tk.Toplevel) and window.winfo_exists()
+                        and window.title() == title)
+
+        script = open_dialog(manager.script_settings_button, '设置脚本')
+        restore = next(button for button in buttons(script) if button.cget('text') == '恢复默认值')
+        restore.invoke()
+        entry_delay = None
+
+        def find_entry(widget):
+            nonlocal entry_delay
+            try:
+                if str(widget.cget('text')) == '入场等待':
+                    row = widget.grid_info()['row']
+                    entry_delay = next(
+                        child for child in widget.master.winfo_children()
+                        if isinstance(child, ttk.Entry) and child.grid_info().get('row') == row)
+            except tk.TclError:
+                pass
+            for child in widget.winfo_children():
+                find_entry(child)
+
+        find_entry(script)
+        self.assertEqual(entry_delay.get(), str(defaults['entry_delay']))
+        self.assertEqual(manager.settings['entry_delay'], 0.45)
+        script.destroy()
+
+        catalog_settings = open_dialog(manager.catalog_scan_settings_button, '图鉴数据扫描设置')
+        next(button for button in buttons(catalog_settings) if button.cget('text') == '恢复默认值').invoke()
+        delay_entry = next(
+            child for child in catalog_settings.winfo_children()[0].winfo_children()
+            if isinstance(child, ttk.Entry) and child.grid_info().get('row') == 0)
+        self.assertEqual(delay_entry.get(), str(defaults['catalog_recognition_delay']))
+        catalog_settings.destroy()
+
+        warehouse_settings = open_dialog(manager.warehouse_scan_settings_button, '仓库数据扫描设置')
+        self.assertTrue(any(button.cget('text') == '恢复默认值' for button in buttons(warehouse_settings)))
+        warehouse_settings.destroy()
+
+        regions_path = self.directory / 'regions.json'
+        catalog_path = self.directory / 'catalog_regions.json'
+        custom = Path('ocr_debug/regions.json').read_text(encoding='utf-8').replace(
+            '"left": 459', '"left": 400')
+        regions_path.write_text(custom, encoding='utf-8')
+        catalog_custom = Path('ocr_debug/catalog_regions.json').read_text(encoding='utf-8').replace(
+            '"left": 136', '"left": 100')
+        catalog_path.write_text(catalog_custom, encoding='utf-8')
+        with (patch.object(manager, 'selected_window', return_value=(123, 'AzurPromilia')),
+              patch.object(task_manager.calibration, 'CONFIG_PATH', regions_path),
+              patch.object(task_manager.user_data, 'CATALOG_REGIONS_PATH', catalog_path),
+              patch.object(task_manager.calibration, 'client_size', return_value=(1920, 1080)),
+              patch.object(task_manager.messagebox, 'askyesno', return_value=True)):
+            warehouse = open_dialog(manager.warehouse_calibrate_button, '仓库区域标定')
+            next(button for button in buttons(warehouse) if button.cget('text') == '恢复默认值').invoke()
+            warehouse.destroy()
+            catalog = open_dialog(manager.catalog_calibrate_button, '图鉴区域标定')
+            next(button for button in buttons(catalog) if button.cget('text') == '恢复默认值').invoke()
+            catalog.destroy()
+        self.assertEqual(regions_path.read_bytes(), Path('ocr_debug/regions.json').read_bytes())
+        self.assertEqual(catalog_path.read_bytes(), Path('ocr_debug/catalog_regions.json').read_bytes())
+        self.assertEqual(user_data.read_json(self.directory / 'settings.json')['entry_delay'], 0.45)
+
     def test_warehouse_scan_button_starts_without_dialog_and_calibration_uses_screenshot_editor(self):
         manager = self.make_manager()
         manager.root.deiconify()

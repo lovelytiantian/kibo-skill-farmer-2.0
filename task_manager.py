@@ -495,8 +495,8 @@ class TaskManager:
         if int(self.status_label.cget('wraplength')) != wraplength:
             self.status_label.configure(wraplength=wraplength)
 
-    def load_settings(self):
-        defaults = {
+    def factory_settings(self):
+        return {
             'recognition_delay': pet_initializer.DEFAULT_RECOGNITION_DELAY,
             'max_pages': pet_initializer.DEFAULT_PAGES,
             'catalog_max_pages': catalog_scan.DEFAULT_PAGES,
@@ -514,6 +514,9 @@ class TaskManager:
             'humanize': False,
             'stop_hotkey': DEFAULT_STOP_HOTKEY,
         }
+
+    def load_settings(self):
+        defaults = self.factory_settings()
         try:
             data = user_data.read_json(user_data.SETTINGS_PATH)
             if not isinstance(data, dict):
@@ -782,6 +785,7 @@ class TaskManager:
                 ))
             active_edit.update(key=key, original=original, rect=initial_rect)
             for button in operation_buttons.values(): button.configure(state='normal')
+            restore_button.configure(state='disabled')
             prompt = f'正在编辑：{display}。在截图上拖动框选，之后使用右侧操作按钮。'
             if original is None:
                 prompt = f'正在新建：{display}。在截图上拖动框选区域。'
@@ -951,6 +955,7 @@ class TaskManager:
             preview_prompt.configure(text=idle_preview_prompt)
             for caption, button in operation_buttons.items():
                 button.configure(state='normal' if caption == '退出' else 'disabled')
+            restore_button.configure(state='normal')
             refresh_region_rows()
             draw_preview()
 
@@ -991,6 +996,30 @@ class TaskManager:
             draw_preview()
             refresh_region_rows()
 
+        def restore_default_regions():
+            if active_edit['key'] is not None:
+                messagebox.showinfo('编辑中', '请先保存或取消当前区域编辑。', parent=region_dialog)
+                return
+            template = user_data.RESOURCE_DIR / 'ocr_debug' / config_path.name
+            if not template.is_file():
+                messagebox.showerror('无法恢复默认值', f'找不到内置标定：\n{template}', parent=region_dialog)
+                return
+            if not messagebox.askyesno(
+                    '恢复默认值', '将用程序内置的标定覆盖当前已保存选区。', parent=region_dialog):
+                return
+            try:
+                user_data.write_bytes(config_path, template.read_bytes())
+            except OSError as error:
+                messagebox.showerror('无法恢复默认值', str(error), parent=region_dialog)
+                return
+            refresh_region_rows()
+            if screenshot_image['image'] is not None:
+                draw_preview()
+            self.check_initialized()
+            self.status_var.set('已恢复内置区域标定。')
+
+        restore_button = ttk.Button(operation_frame, text='恢复默认值', command=restore_default_regions)
+        restore_button.grid(row=4, column=0, sticky='ew', pady=4)
         operation_buttons['保存'].configure(command=save_edit)
         operation_buttons['取消'].configure(command=cancel_edit)
         operation_buttons['撤回'].configure(command=undo_edit)
@@ -1143,6 +1172,16 @@ class TaskManager:
             self.settings = settings
             dialog.destroy()
 
+        def restore_defaults():
+            defaults = self.factory_settings()
+            for key, var in delay_vars.items():
+                var.set(str(defaults[key]))
+            image_confidence_var.set(str(defaults['image_match_confidence']))
+            hotkey_var.set(defaults['stop_hotkey'])
+            debug_var.set(defaults['debug'])
+            humanize_var.set(defaults['humanize'])
+
+        ttk.Button(footer, text='恢复默认值', command=restore_defaults).grid(row=0, column=0, sticky='w')
         ttk.Button(footer, text='取消', command=dialog.destroy).grid(row=0, column=1, padx=(0, 8))
         ttk.Button(footer, text='保存并退出', command=save).grid(row=0, column=2)
         dialog.update_idletasks()
@@ -1279,6 +1318,17 @@ class TaskManager:
             self.house_combo.configure(values=('无', *range(1, pages + 1)))
             dialog.destroy()
 
+        def restore_defaults():
+            defaults = self.factory_settings()
+            for key, var in delay_vars.items():
+                var.set(str(defaults[key]))
+            image_confidence_var.set(str(defaults['image_match_confidence']))
+            pages_var.set(str(defaults['max_pages']))
+            hotkey_var.set(defaults['stop_hotkey'])
+            debug_var.set(defaults['debug'])
+            confidence_var.set(str(ocr_config.DEFAULT_PET_NAME_CONFIDENCE))
+
+        ttk.Button(footer, text='恢复默认值', command=restore_defaults).grid(row=0, column=0, sticky='w')
         ttk.Button(footer, text='取消', command=dialog.destroy).grid(row=0, column=1, padx=(0, 8))
         ttk.Button(footer, text='保存并退出', command=save).grid(row=0, column=2)
         dialog.update_idletasks()
@@ -1440,8 +1490,19 @@ class TaskManager:
             user_data.save_settings(self.settings)
             dialog.destroy()
 
+        def restore_defaults():
+            defaults = self.factory_settings()
+            delay_var.set(str(defaults['catalog_recognition_delay']))
+            interval_var.set(str(defaults['catalog_page_turn_interval']))
+            retries_var.set(str(defaults['catalog_detect_retries']))
+            pages_var.set(str(defaults['catalog_max_pages']))
+            debug_var.set(defaults['debug'])
+            hotkey_var.set(defaults['stop_hotkey'])
+
+        ttk.Button(frame, text='恢复默认值', command=restore_defaults).grid(
+            row=6, column=0, sticky='w', pady=(8, 0))
         ttk.Button(frame, text='保存并退出', command=save).grid(
-            row=6, column=0, columnspan=2, sticky='e', pady=(8, 0))
+            row=6, column=1, sticky='e', pady=(8, 0))
         dialog.deiconify()
         calibration.place_over_parent(dialog, self.root)
         dialog.lift()
