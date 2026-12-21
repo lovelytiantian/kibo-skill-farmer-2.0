@@ -263,6 +263,9 @@ class TaskManager:
         section_font.configure(weight='bold')
         self._section_title_font = section_font
         ttk.Style(self.root).configure('MainSection.TLabelframe.Label', font=section_font)
+        hint_font = tkfont.nametofont('TkDefaultFont').copy()
+        hint_font.configure(size=max(8, int(hint_font.cget('size')) - 1))
+        self._hint_font = hint_font
         game_frame = ttk.LabelFrame(outer, text='1. 游戏进程/窗口选择', padding=10,
                                     style='MainSection.TLabelframe')
         self.game_frame = game_frame
@@ -404,37 +407,43 @@ class TaskManager:
         self.warehouse_frame = warehouse_frame
         warehouse_frame.grid(row=3, column=1, sticky='ew', pady=(0, 8))
         warehouse_frame.columnconfigure(3, weight=1)
+        self.warehouse_hint = ttk.Label(
+            warehouse_frame,
+            text='第一次使用请点击“仓库区域标定”，以示意图为准，作为脚本开始运行的界面！',
+            foreground='#808080', font=self._hint_font)
+        self.warehouse_hint.grid(row=0, column=0, columnspan=4, sticky='w', pady=(0, 4))
         self.warehouse_calibrate_button = ttk.Button(
             warehouse_frame, text='仓库区域标定', command=self.open_warehouse_calibration)
-        self.warehouse_calibrate_button.grid(row=0, column=0, padx=(0, 6))
+        self.warehouse_calibrate_button.grid(row=1, column=0, padx=(0, 6))
         self.warehouse_scan_settings_button = ttk.Button(
             warehouse_frame, text='仓库数据扫描设置', command=self.open_warehouse_scan_settings)
-        self.warehouse_scan_settings_button.grid(row=0, column=1, padx=6)
+        self.warehouse_scan_settings_button.grid(row=1, column=1, padx=6)
         self.warehouse_scan_button = ttk.Button(
             warehouse_frame, text='仓库数据扫描', command=lambda: self.initialize())
-        self.warehouse_scan_button.grid(row=0, column=2, padx=6)
+        self.warehouse_scan_button.grid(row=1, column=2, padx=6)
         self.init_status_var = tk.StringVar(value='仓库未初始化')
-        ttk.Label(warehouse_frame, textvariable=self.init_status_var).grid(row=0, column=3, sticky='e')
-        self.scan_hint_var = tk.StringVar()
-        ttk.Label(warehouse_frame, textvariable=self.scan_hint_var, foreground='#555555').grid(
-            row=1, column=0, columnspan=4, sticky='w', pady=(4, 0))
-        self._update_scan_hint()
+        ttk.Label(warehouse_frame, textvariable=self.init_status_var).grid(row=1, column=3, sticky='e')
 
         script_frame = ttk.LabelFrame(outer, text='5. 脚本运行', padding=(10, 6),
                                       style='MainSection.TLabelframe')
         self.script_frame = script_frame
         script_frame.grid(row=5, column=1, sticky='ew', pady=(0, 8))
         script_frame.columnconfigure(3, weight=1)
+        self.script_hint = ttk.Label(
+            script_frame,
+            text='第一次使用请根据本机性能，设置脚本的延迟时间。默认时间做了低性能机型适配，所以效率可能较低',
+            foreground='#808080', font=self._hint_font)
+        self.script_hint.grid(row=0, column=0, columnspan=5, sticky='w', pady=(0, 4))
         self.script_settings_button = ttk.Button(
             script_frame, text='设置脚本', command=self.open_script_settings)
-        self.script_settings_button.grid(row=0, column=0, padx=(0, 6))
+        self.script_settings_button.grid(row=1, column=0, padx=(0, 6))
         self.start_button = ttk.Button(script_frame, text='开始脚本', command=self.start_task)
-        self.start_button.grid(row=0, column=1, padx=6)
+        self.start_button.grid(row=1, column=1, padx=6)
         self.start_button.configure(state='disabled')
         self.exit_button = ttk.Button(script_frame, text='停止脚本', command=self.stop_task, state='disabled')
-        self.exit_button.grid(row=0, column=2, padx=6)
+        self.exit_button.grid(row=1, column=2, padx=6)
         self.smart_button = ttk.Checkbutton(script_frame, text='智能匹配', variable=self.smart_match_var)
-        self.smart_button.grid(row=0, column=4, sticky='e')
+        self.smart_button.grid(row=1, column=4, sticky='e')
 
         bottom = ttk.Frame(outer)
         bottom.grid(row=6, column=1, sticky='ew')
@@ -1262,7 +1271,6 @@ class TaskManager:
                 return
             self.settings = settings
             self.house_combo.configure(values=('无', *range(1, pages + 1)))
-            self._update_scan_hint()
             dialog.destroy()
 
         ttk.Button(footer, text='取消', command=dialog.destroy).grid(row=0, column=1, padx=(0, 8))
@@ -1482,10 +1490,6 @@ class TaskManager:
         self._forced_stop_requested = False
         self._set_running(True, f'图鉴扫描运行中… 日志：{self.current_log_path}')
         threading.Thread(target=self.read_output, args=(self.process,), daemon=True).start()
-
-    def _update_scan_hint(self):
-        self.scan_hint_var.set(
-            f'扫描前请打开奇波小屋并滚到列表顶部。范围：第 1 至 {self.settings["max_pages"]} 号奇波小屋（可在仓库数据扫描设置中修改）。')
 
     def _set_status(self, status, *, is_error=False):
         self.status_var.set(status)

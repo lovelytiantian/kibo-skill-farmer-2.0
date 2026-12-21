@@ -342,9 +342,28 @@ class WarehouseTests(unittest.TestCase):
         with patch.object(manager, 'initialize') as start:
             manager.warehouse_scan_button.invoke()
             start.assert_called_once_with()
-        manager.settings['max_pages'] = 7
-        manager._update_scan_hint()
-        self.assertIn('第 1 至 7 号奇波小屋', manager.scan_hint_var.get())
+        self.assertEqual(
+            manager.warehouse_hint.cget('text'),
+            '第一次使用请点击“仓库区域标定”，以示意图为准，作为脚本开始运行的界面！')
+        self.assertEqual(str(manager.warehouse_hint.cget('foreground')), '#808080')
+        self.assertEqual(
+            manager.script_hint.cget('text'),
+            '第一次使用请根据本机性能，设置脚本的延迟时间。默认时间做了低性能机型适配，所以效率可能较低')
+        self.assertEqual(str(manager.script_hint.cget('foreground')), '#808080')
+        self.assertLess(manager.warehouse_hint.winfo_rooty(), manager.warehouse_calibrate_button.winfo_rooty())
+        self.assertLess(manager.script_hint.winfo_rooty(), manager.script_settings_button.winfo_rooty())
+        hint_texts = []
+
+        def collect_hints(widget):
+            try:
+                hint_texts.append(str(widget.cget('text')))
+            except tk.TclError:
+                pass
+            for child in widget.winfo_children():
+                collect_hints(child)
+
+        collect_hints(manager.root)
+        self.assertFalse(any(text.startswith('扫描前请打开奇波小屋') for text in hint_texts))
         regions_path = self.directory / 'regions.json'
         regions_path.write_text(Path('ocr_debug/regions.json').read_text(encoding='utf-8'), encoding='utf-8')
         from PIL import Image
