@@ -49,6 +49,21 @@ class CatalogParserTests(unittest.TestCase):
             ])[0],
             49,
         )
+        self.assertEqual(catalog_ocr.parse_progress_line('能50次'), 50)
+        self.assertEqual(
+            catalog_ocr.parse_task_texts('累计释放跳跳稻草人主动战斗技', '能50次'), 50)
+        self.assertEqual(
+            catalog_ocr.parse_task_panel([
+                '累计释放跳跳稻草人主动战斗技', '能50次', '将跳跳稻草人的等级提升至80级',
+            ])[0],
+            50,
+        )
+        self.assertEqual(
+            catalog_ocr.parse_task_panel([
+                '累计释放跳跳稻草人主动战斗技', '能50次', '12/50',
+            ])[0],
+            12,
+        )
 
     def test_invalid_progress_or_mismatched_title_fails(self):
         with self.assertRaises(ValueError):

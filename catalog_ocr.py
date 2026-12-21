@@ -60,8 +60,9 @@ def _compact_ocr(text):
 def parse_progress_line(text, stage=None):
     """Return cumulative count from `x/3`, `x/10`, `x/50` or completed `50次`."""
     compact = _compact_ocr(text)
-    done = DONE_RE.fullmatch(compact)
-    if done:
+    # A wrapped title can leave the last character on the progress line,
+    # so a finished task may be read as `能50次` instead of `50次`.
+    if compact.endswith('50次') and '/' not in compact:
         return GOAL
     match = PROGRESS_RE.fullmatch(compact)
     if match is None and stage in STAGE_TARGETS:
@@ -86,6 +87,8 @@ def parse_title_stage(text):
     match = TITLE_STAGE_RE.search(compact)
     if match:
         return int(match.group(1))
+    if SKILL_TITLE_RE.search(compact) or '主动战斗技' in compact:
+        return None
     raise ValueError(f'无法识别任务标题：{text}')
 
 
@@ -119,8 +122,9 @@ def parse_task_texts(title, progress=''):
         and compact_title.endswith('50次')
         and not compact_title.endswith('技能50次次')
     )
-    if DONE_RE.fullmatch(compact_progress) or (same_line_done and not compact_progress):
-        if '主动战斗技能' not in compact_title:
+    done_progress = compact_progress.endswith('50次') and '/' not in compact_progress
+    if done_progress or (same_line_done and not compact_progress):
+        if '主动战斗技' not in compact_title and '累计释放' not in compact_title:
             raise ValueError(f'无法识别任务标题：{title}')
         return GOAL
     stage = parse_title_stage(title)
@@ -149,7 +153,7 @@ def parse_task_panel(lines):
         if PROGRESS_RE.fullmatch(compact):
             fraction = line
             break
-        if not done and DONE_RE.fullmatch(compact):
+        if not done and compact.endswith('50次') and '/' not in compact:
             done = line
     progress = fraction or done
     return parse_task_texts(title, progress), title, progress or title
