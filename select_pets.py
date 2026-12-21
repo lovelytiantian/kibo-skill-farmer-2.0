@@ -138,6 +138,10 @@ def note(message):
 # Name strips are only ~16-19 px tall, so exact catalog hits can score below the
 # user threshold. Unique catalog corrections use the same floor.
 CATALOG_NAME_FLOOR = 0.70
+# 鳐 is often dropped or scored low by the recognizer. An exact catalog name
+# can still be trusted below the ordinary floor.
+EXACT_CATALOG_FLOOR = 0.55
+CLICK_CONFIRM_ATTEMPTS = 5
 PREFIX_CATALOG_NAMES = frozenset(
     name for name in TASK_IDS
     if any(other != name and other.startswith(name) for other in TASK_IDS)
@@ -312,11 +316,13 @@ def _single_line_name_text(engine, image, *, invert=False):
 def _pick_catalog_reading(candidates, min_confidence):
     """Prefer exact catalog hits, then unique truncated or near-miss corrections."""
     floor = _catalog_floor(min_confidence)
+    exact_floor = min(EXACT_CATALOG_FLOOR, min_confidence)
     exact = []
     fuzzy = []
     for text, score in candidates:
         name, how = resolve_catalog_name(text)
-        if not name or not (floor <= score <= 1):
+        required = exact_floor if how == 'exact' else floor
+        if not name or not (required <= score <= 1):
             continue
         item = (score, len(name), name, how, text)
         if how == 'exact':
@@ -572,23 +578,28 @@ class Game:
             time.sleep(self.ocr_poll_interval)
         raise RuntimeError(f'等待「{expected}」超时（区域 {region}，最后识别为 {last_text!r}）。')
 
-    def wait_for_page(self, target_page):
-        """Wait until the pet-hut page indicator shows the requested page."""
+    def read_displayed_page(self):
+        """Read the pet-hut page indicator, or None when it cannot be parsed."""
         from pet_initializer import read_page_number
 
+        self.ensure_ready()
+        image = calibration.capture_visible_client(self.hwnd)
+        if image.size != self.size:
+            raise RuntimeError('游戏客户区分辨率改变，请停止操作并重新运行。')
+        try:
+            displayed_page = read_page_number(
+                image, self.regions['pet_page_number'], self.ocr_engine,
+            )
+        except (RuntimeError, ValueError, TypeError):
+            return None
+        return displayed_page if isinstance(displayed_page, int) and displayed_page >= 1 else None
+
+    def wait_for_page(self, target_page):
+        """Wait until the pet-hut page indicator shows the requested page."""
         deadline = time.monotonic() + self.ocr_wait_timeout
         displayed_page = None
         while time.monotonic() < deadline:
-            self.ensure_ready()
-            image = calibration.capture_visible_client(self.hwnd)
-            if image.size != self.size:
-                raise RuntimeError('游戏客户区分辨率改变，请停止操作并重新运行。')
-            try:
-                displayed_page = read_page_number(
-                    image, self.regions['pet_page_number'], self.ocr_engine,
-                )
-            except (RuntimeError, ValueError, TypeError):
-                displayed_page = None
+            displayed_page = self.read_displayed_page()
             if displayed_page == target_page:
                 if getattr(self, 'debug', False):
                     logging.getLogger('select_pets').info(
@@ -599,6 +610,30 @@ class Game:
         raise RuntimeError(
             f'切换到 {target_page} 号小屋后，等待页面刷新超时'
             f'（最后识别为 {displayed_page!r}）。'
+        )
+
+    def confirm_page(self, target_page, delay, attempts=CLICK_CONFIRM_ATTEMPTS):
+        """Wait for the target hut page, clicking the arrow again if a turn was missed."""
+        last_error = None
+        for attempt in range(1, attempts + 1):
+            try:
+                self.wait_for_page(target_page)
+                return
+            except RuntimeError as error:
+                last_error = error
+            if attempt == attempts:
+                break
+            displayed_page = self.read_displayed_page()
+            if displayed_page == target_page:
+                return
+            note(
+                f'第 {attempt}/{attempts} 次未确认到 {target_page} 号小屋'
+                f'（当前识别为 {displayed_page!r}），将重新翻页。'
+            )
+            if isinstance(displayed_page, int) and displayed_page >= 1:
+                self.switch_to_page(target_page, delay, current_page=displayed_page)
+        raise RuntimeError(
+            f'连续 {attempts} 次翻页后仍未到达 {target_page} 号小屋：{last_error}'
         )
 
     def wait_for_selection_screen(self):
@@ -645,6 +680,30 @@ class Game:
     def click_region_center(self, region):
         """Click the calibrated center of a button after its image gate succeeds."""
         self.click(self.center(region))
+
+    def click_until_image(self, click_region, image_region, filename,
+                          attempts=CLICK_CONFIRM_ATTEMPTS, settle_delay=0.0):
+        """Click a button and wait for the expected image, retrying the click on timeout."""
+        last_error = None
+        for attempt in range(1, attempts + 1):
+            self.click_region_center(click_region)
+            if settle_delay:
+                sleep_operation(
+                    settle_delay, humanize=humanize_enabled(self), skip_zero=True,
+                    debug=getattr(self, 'debug', False) is True, label='interface_load_delay',
+                )
+            try:
+                return self.wait_for_image(image_region, filename)
+            except ImageMatchTimeoutError as error:
+                last_error = error
+                if attempt < attempts:
+                    note(
+                        f'点击后未匹配到「{filename}」，将重新点击'
+                        f'（第 {attempt}/{attempts} 次）。'
+                    )
+        raise RuntimeError(
+            f'连续点击 {attempts} 次后，仍未匹配到「{filename}」。'
+        ) from last_error
 
     def press(self, key):
         self.ensure_ready()
@@ -931,7 +990,7 @@ def select_initialized_team(game, records, progress, chosen_names, delay, select
         # Do not assume that the page-turn interval means the new page has
         # finished rendering. Confirm the target page before starting the
         # configured post-page refresh delay (especially before bottom scroll).
-        game.wait_for_page(record['page'])
+        game.confirm_page(record['page'], delay)
         if getattr(game, 'debug', False):
             logging.getLogger('select_pets').info(
                 'selection slot=%s target page reached; waiting %.3fs before pet click',
@@ -1055,15 +1114,14 @@ def run_challenges(game, records, chosen, targets, smart, page_turn_interval, co
                 break
             game.click_region_center('challenge_retry')
 
-        game.click_region_center('challenge_edit_team')
-        if interface_load_delay:
-            sleep_operation(
-                interface_load_delay, humanize=humanize_enabled(game), skip_zero=True,
-                debug=getattr(game, 'debug', False) is True, label='interface_load_delay',
-            )
-        game.wait_for_image('challenge_confirm_team', '确认.png')
-        game.click_region_center('challenge_confirm_team')
-        game.wait_for_selection_screen()
+        game.click_until_image(
+            'challenge_edit_team', 'challenge_confirm_team', '确认.png',
+            settle_delay=interface_load_delay,
+        )
+        game.click_until_image(
+            'challenge_confirm_team', 'start_challenge', '开始挑战.png',
+        )
+        note('「开始挑战」图片已匹配，已确认选宠界面。')
         if not ordered_task_names(records, game.progress, targets):
             note('所有可匹配的宠物任务已完成。')
             return

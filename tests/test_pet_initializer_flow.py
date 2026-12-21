@@ -149,6 +149,34 @@ class PetInitializerFlowTests(unittest.TestCase):
         )
         self.assertEqual({pet.name for pet in pets}, {'菇噜噜'})
 
+    def test_exact_ray_names_are_accepted_below_the_ordinary_floor(self):
+        image = Image.new('RGB', (500, 30), 'white')
+
+        class RayEngine:
+            def __init__(self, short_name, full_name, score):
+                self.short_name = short_name
+                self.full_name = full_name
+                self.score = score
+
+            def ocr(self, _image):
+                return [{'text': self.short_name, 'score': 0.98}]
+
+            def ocr_for_single_line(self, _image):
+                return {'text': self.full_name, 'score': self.score}
+
+        for short_name, full_name, score in (('飞', '飞鳐', 0.61), ('星', '星鳐', 0.67)):
+            with self.subTest(full_name=full_name):
+                pets, _chinese_seen = select_pets.read_pet_line(
+                    image, (0, 0, 500, 30), RayEngine(short_name, full_name, score),
+                    min_confidence=0.80,
+                )
+                self.assertEqual({pet.name for pet in pets}, {full_name})
+
+        pets, _chinese_seen = select_pets.read_pet_line(
+            image, (0, 0, 500, 30), RayEngine('飞', '飞鳐', 0.50), min_confidence=0.80,
+        )
+        self.assertEqual(pets, [])
+
     def setUp(self):
         self.hwnd = 123
         self.size = (1920, 1080)

@@ -69,7 +69,7 @@ class ChallengeFlowTests(unittest.TestCase):
         game.switch_to_page.assert_called_once_with(4, 0.25, current_page=1)
         self.assertEqual(sleep.call_args_list, [call(0.4)] * 3)
         game.assert_has_calls([
-            call.wait_for_page(4),
+            call.confirm_page(4, 0.25),
             call.slot_portrait('slot_1'),
             call.click((550, 350)),
             call.wait_for_slot_change('slot_1', game.slot_portrait.return_value),
@@ -265,6 +265,47 @@ class ChallengeFlowTests(unittest.TestCase):
         game.wait_for_image = Mock()
         game.wait_for_selection_screen()
         game.wait_for_image.assert_called_once_with('start_challenge', '开始挑战.png')
+
+    def test_click_until_image_reclicks_after_timeout_and_stops_after_five(self):
+        game = object.__new__(Game)
+        game.click_region_center = Mock()
+        game.wait_for_image = Mock(side_effect=[
+            select_pets.ImageMatchTimeoutError('匹配超时'), object(),
+        ])
+        game.humanize = False
+        game.debug = False
+
+        with patch('select_pets.print'):
+            game.click_until_image('challenge_edit_team', 'challenge_confirm_team', '确认.png')
+
+        self.assertEqual(game.click_region_center.call_count, 2)
+        self.assertEqual(game.wait_for_image.call_count, 2)
+
+        game.click_region_center.reset_mock()
+        game.wait_for_image = Mock(side_effect=select_pets.ImageMatchTimeoutError('匹配超时'))
+        with patch('select_pets.print'), self.assertRaisesRegex(RuntimeError, '连续点击 5 次'):
+            game.click_until_image('challenge_confirm_team', 'start_challenge', '开始挑战.png')
+        self.assertEqual(game.click_region_center.call_count, 5)
+        self.assertEqual(game.wait_for_image.call_count, 5)
+
+    def test_confirm_page_reclicks_the_missed_arrow_before_giving_up(self):
+        game = object.__new__(Game)
+        game.wait_for_page = Mock(side_effect=[RuntimeError('等待页面刷新超时'), None])
+        game.read_displayed_page = Mock(return_value=9)
+        game.switch_to_page = Mock()
+
+        with patch('select_pets.print'):
+            game.confirm_page(10, 0.5)
+
+        game.switch_to_page.assert_called_once_with(10, 0.5, current_page=9)
+        self.assertEqual(game.wait_for_page.call_count, 2)
+
+        game.wait_for_page = Mock(side_effect=RuntimeError('等待页面刷新超时'))
+        game.switch_to_page.reset_mock()
+        with patch('select_pets.print'), self.assertRaisesRegex(RuntimeError, '连续 5 次翻页'):
+            game.confirm_page(10, 0.5)
+        self.assertEqual(game.wait_for_page.call_count, 5)
+        self.assertEqual(game.switch_to_page.call_count, 4)
 
     @patch('select_pets.pag.locate', return_value=(1, 2, 3, 4))
     @patch('select_pets.calibration.capture_visible_client')
@@ -516,7 +557,7 @@ class ChallengeFlowTests(unittest.TestCase):
                      (30, 40): (130, 140), (50, 50): (110, 120)}
         game.position = Mock(side_effect=positions.__getitem__)
         game.switch_to_page = Mock()
-        game.wait_for_page = Mock()
+        game.confirm_page = Mock()
         game.slot_portrait = Mock()
         game.wait_for_slot_change = Mock()
         game.click_challenge_button = Mock()
@@ -527,7 +568,7 @@ class ChallengeFlowTests(unittest.TestCase):
         trace.attach_mock(mouse, 'mouse')
         trace.attach_mock(sleep, 'sleep')
         trace.attach_mock(game.switch_to_page, 'switch_to_page')
-        trace.attach_mock(game.wait_for_page, 'wait_for_page')
+        trace.attach_mock(game.confirm_page, 'confirm_page')
         with patch('builtins.print'), patch.object(
                 select_pets.calibration.user32, 'SetCursorPos', return_value=True) as move:
             trace.attach_mock(move, 'move')
@@ -536,7 +577,7 @@ class ChallengeFlowTests(unittest.TestCase):
             call.mouse.click(50, 60, _pause=False),
             call.sleep(0.3), call.sleep(0.3),
             call.switch_to_page(2, 0.25, current_page=1),
-            call.wait_for_page(2), call.sleep(0.3),
+            call.confirm_page(2, 0.25), call.sleep(0.3),
             call.move(450, 350), call.sleep(0.05),
             call.mouse.position(),
             call.mouse.scroll(-10),
@@ -545,7 +586,7 @@ class ChallengeFlowTests(unittest.TestCase):
             call.mouse.click(50, 80, _pause=False),
             call.sleep(0.3), call.sleep(0.3),
             call.switch_to_page(1, 0.25, current_page=1),
-            call.wait_for_page(1), call.sleep(0.3),
+            call.confirm_page(1, 0.25), call.sleep(0.3),
             call.mouse.click(110, 120, _pause=False),
         ])
 
@@ -558,6 +599,7 @@ class ChallengeFlowTests(unittest.TestCase):
         trace.attach_mock(self.game.press, 'press')
         trace.attach_mock(self.game.click_challenge_button, 'challenge_button')
         trace.attach_mock(self.game.click_region_center, 'click_region_center')
+        trace.attach_mock(self.game.click_until_image, 'click_until_image')
         trace.attach_mock(self.game.wait_for_image, 'wait_for_image')
         trace.attach_mock(self.game.confirm_escape_menu, 'confirm_escape_menu')
         trace.attach_mock(sleep, 'sleep')
@@ -576,7 +618,7 @@ class ChallengeFlowTests(unittest.TestCase):
         self.assertEqual(select_team.call_args_list[0].args[3], ['甲甲甲', '乙乙乙'])
         self.assertEqual(self.game.press.call_args_list.count(call('2')), 2)
         self.assertEqual(self.game.press.call_args_list.count(call('3')), 2)
-        self.assertEqual(self.game.wait_for_selection_screen.call_count, 2)
+        self.assertEqual(self.game.wait_for_selection_screen.call_count, 1)
         self.assertEqual([event for event in trace.mock_calls if event not in (
             call.sleep(0), call.press('q'), call.press('2'), call.press('3'),
         )], [
@@ -586,10 +628,10 @@ class ChallengeFlowTests(unittest.TestCase):
             call.click_region_center('challenge_retry'),
             call.challenge_button('challenge_dismiss', '点击任意处关闭'),
             call.confirm_escape_menu(5, 0.2), call.sleep(0.6),
-            call.click_region_center('challenge_edit_team'),
-            call.sleep(0.6), call.wait_for_image('challenge_confirm_team', '确认.png'),
-            call.click_region_center('challenge_confirm_team'),
-            call.wait_for_selection_screen(),
+            call.click_until_image(
+                'challenge_edit_team', 'challenge_confirm_team', '确认.png', settle_delay=0.6),
+            call.click_until_image(
+                'challenge_confirm_team', 'start_challenge', '开始挑战.png'),
         ])
         self.assertEqual(sleep.call_args_list.count(call(0.2)), 0)
 
@@ -610,7 +652,7 @@ class ChallengeFlowTests(unittest.TestCase):
         self.game.press.assert_has_calls([call('2'), call('3')])
         self.game.confirm_escape_menu.assert_called_once_with(5, 0.2)
         self.assertEqual(select_team.call_count, 1)
-        self.assertEqual(self.game.wait_for_selection_screen.call_count, 2)
+        self.assertEqual(self.game.wait_for_selection_screen.call_count, 1)
 
     @patch('select_pets.time.sleep')
     @patch('select_pets.save_progress')
@@ -626,15 +668,15 @@ class ChallengeFlowTests(unittest.TestCase):
         )
 
         self.game.assert_has_calls([
-            call.click_region_center('challenge_edit_team'),
-            call.wait_for_image('challenge_confirm_team', '确认.png'),
-            call.click_region_center('challenge_confirm_team'),
-            call.wait_for_selection_screen(),
+            call.click_until_image(
+                'challenge_edit_team', 'challenge_confirm_team', '确认.png', settle_delay=0),
+            call.click_until_image(
+                'challenge_confirm_team', 'start_challenge', '开始挑战.png'),
             call.center('slot_1'),
             call.click('slot_1'),
             call.ensure_ready(),
             call.switch_to_page(2, 0.1, current_page=1),
-            call.wait_for_page(2),
+            call.confirm_page(2, 0.1),
             call.scroll_down(),
             call.slot_portrait('slot_1'),
             call.click((30, 40)),
@@ -703,7 +745,7 @@ class ChallengeFlowTests(unittest.TestCase):
         self.game.walk_forward.assert_called_once_with(0.31, 0.8)
         self.assertEqual(
             sleep.call_args_list,
-            [call(0.7), call(0.7), call(0.7), call(0.9), call(0.9)],
+            [call(0.7), call(0.7), call(0.7), call(0.9)],
         )
         self.game.confirm_escape_menu.assert_called_once_with(5, 0.2)
 
