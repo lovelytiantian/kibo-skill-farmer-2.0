@@ -208,7 +208,7 @@ def _rect_dict(edges):
 class TaskManager:
     def __init__(self, root: tk.Tk):
         self.root = root
-        self.root.title('自动刷图鉴奇波特技')
+        self.root.title('kibo-skill-farmer 2.0')
         self.root.geometry(f'{MAIN_CONTENT_WIDTH + MASCOT_WIDTH + 40}x1200')
         self.root.minsize(MAIN_CONTENT_WIDTH + MASCOT_WIDTH, 1100)
         self.root.protocol('WM_DELETE_WINDOW', self.close)

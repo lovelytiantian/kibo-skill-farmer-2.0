@@ -162,6 +162,7 @@ class WarehouseTests(unittest.TestCase):
                  manager.warehouse_calibrate_button, manager.create_frame, manager.script_frame,
                  manager.start_button]
         self.assertEqual([y(w) for w in order], sorted(y(w) for w in order))
+        self.assertEqual(manager.root.title(), 'kibo-skill-farmer 2.0')
         self.assertEqual(manager.script_frame.cget('text'), '5. 脚本运行')
         self.assertEqual(manager.script_settings_button.cget('text'), '设置脚本')
         self.assertEqual(manager.start_button.cget('text'), '开始脚本')
