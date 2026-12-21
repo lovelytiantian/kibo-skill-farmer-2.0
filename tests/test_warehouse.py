@@ -6,7 +6,7 @@ import unittest
 import uuid
 from pathlib import Path
 from tkinter import ttk
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import desktop
 import pet_catalog
@@ -478,6 +478,78 @@ class WarehouseTests(unittest.TestCase):
             self.assertFalse(any('[459,204,28,26]' in text for text in labels))
             dialog.destroy()
         self.assertEqual(regions_path.read_bytes(), original)
+
+    def test_closed_game_window_keeps_saved_calibration_instead_of_zeros(self):
+        manager = self.make_manager()
+        regions_path = self.directory / 'regions.json'
+        catalog_path = self.directory / 'catalog_regions.json'
+        regions_path.write_text(Path('ocr_debug/regions.json').read_text(encoding='utf-8'), encoding='utf-8')
+        catalog_path.write_text(Path('ocr_debug/catalog_regions.json').read_text(encoding='utf-8'), encoding='utf-8')
+
+        def texts(widget):
+            found = []
+            try:
+                found.append(str(widget.cget('text')))
+            except tk.TclError:
+                pass
+            for child in widget.winfo_children():
+                found += texts(child)
+            return found
+
+        with (patch.object(manager, 'selected_window', return_value=(262358, 'AzurPromilia')),
+              patch.object(task_manager.calibration, 'CONFIG_PATH', regions_path),
+              patch.object(task_manager.user_data, 'CATALOG_REGIONS_PATH', catalog_path),
+              patch.object(task_manager.calibration, 'list_windows', return_value=[]),
+              patch.object(task_manager.calibration, 'client_size',
+                           side_effect=RuntimeError('所选窗口已关闭或隐藏，请重新选择。'))):
+            manager.warehouse_calibrate_button.invoke()
+            warehouse = next(window for window in manager.root.winfo_children()
+                             if isinstance(window, tk.Toplevel) and window.title() == '仓库区域标定')
+            warehouse_labels = texts(warehouse)
+            self.assertTrue(any('[459,204,28,26]' in text for text in warehouse_labels))
+            self.assertFalse(any(text.endswith('[0,0,0,0]') for text in warehouse_labels))
+            warehouse.destroy()
+            manager.catalog_calibrate_button.invoke()
+            catalog = next(window for window in manager.root.winfo_children()
+                           if isinstance(window, tk.Toplevel) and window.title() == '图鉴区域标定')
+            catalog_labels = texts(catalog)
+            self.assertTrue(any('[136,144,1642,786]' in text for text in catalog_labels))
+            self.assertFalse(any(text.endswith('[0,0,0,0]') for text in catalog_labels))
+            catalog.destroy()
+        self.assertEqual(regions_path.read_text(encoding='utf-8'),
+                         Path('ocr_debug/regions.json').read_text(encoding='utf-8'))
+        self.assertEqual(catalog_path.read_text(encoding='utf-8'),
+                         Path('ocr_debug/catalog_regions.json').read_text(encoding='utf-8'))
+
+    def test_warehouse_scan_rebinds_after_the_game_window_is_recreated(self):
+        manager = self.make_manager()
+        manager.processes = [(262358, 'AzurPromilia')]
+        manager.window_combo['values'] = ['AzurPromilia  [PID 1]']
+        manager.window_combo.current(0)
+        launched = {}
+
+        def fake_popen(command, **_kwargs):
+            launched['command'] = command
+            process = Mock()
+            process.stdout = []
+            process.poll.return_value = 0
+            return process
+
+        with (patch.object(task_manager.calibration, 'list_windows',
+                           return_value=[(1114670, 'AzurPromilia')]),
+              patch.object(manager, '_pid_for', return_value=11080),
+              patch.object(task_manager.select_pets, 'load_config',
+                           return_value=('AzurPromilia', (1920, 1080),
+                                         {key: (1, 2, 3, 4) for key, _ in task_manager.calibration.WAREHOUSE_REGIONS})),
+              patch.object(task_manager.subprocess, 'Popen', side_effect=fake_popen),
+              patch.object(task_manager.threading, 'Thread'),
+              patch.object(task_manager.log_retention, 'begin_run', return_value=self.directory / 'run')):
+            (self.directory / 'run').mkdir()
+            manager.initialize()
+
+        self.assertEqual(manager.selected_window(), (1114670, 'AzurPromilia'))
+        self.assertIn('--hwnd', launched['command'])
+        self.assertEqual(launched['command'][launched['command'].index('--hwnd') + 1], '1114670')
 
     def test_calibration_scales_saved_regions_to_current_16_by_9_window(self):
         manager = self.make_manager()

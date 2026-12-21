@@ -597,6 +597,7 @@ class TaskManager:
         """Original calibration window: saved regions on the left, game screenshot on the right."""
         if self.process is not None or self.preview is not None:
             return
+        self.ensure_game_window()
         config_path = Path(config_path or calibration.CONFIG_PATH)
         region_definitions = region_definitions or (calibration.REGIONS + calibration.CHALLENGE_REGIONS)
         preview_path = Path(preview_path or (user_data.RESOURCE_DIR / 'src' / 'calibration_preview.png'))
@@ -682,9 +683,14 @@ class TaskManager:
             selected = self.selected_window()
             if selected is not None:
                 try:
-                    return calibration.validate_resolution(calibration.client_size(selected[0]))
-                except (OSError, RuntimeError, ValueError):
-                    return None
+                    size = calibration.client_size(selected[0])
+                except (OSError, RuntimeError):
+                    size = None
+                else:
+                    try:
+                        return calibration.validate_resolution(size)
+                    except ValueError:
+                        return None
             image = screenshot_image['image']
             if image is not None:
                 try:
@@ -1315,7 +1321,7 @@ class TaskManager:
     def initialize(self):
         if getattr(self, 'process', None) is not None or getattr(self, 'preview', None) is not None:
             return
-        selected = self.selected_window()
+        selected = self.ensure_game_window()
         if selected is None:
             messagebox.showwarning('未选择游戏', '请先选择游戏窗口。', parent=self.root)
             return
@@ -1443,7 +1449,7 @@ class TaskManager:
     def scan_catalog(self):
         if getattr(self, 'process', None) is not None or getattr(self, 'preview', None) is not None:
             return
-        selected = self.selected_window()
+        selected = self.ensure_game_window()
         if selected is None:
             messagebox.showwarning('未选择游戏', '请先选择游戏窗口。', parent=self.root)
             return
@@ -1861,6 +1867,27 @@ class TaskManager:
         index = self.window_combo.current()
         return self.processes[index] if 0 <= index < len(self.processes) else None
 
+    def _game_window_alive(self, selected):
+        if selected is None:
+            return False
+        hwnd, title = selected
+        try:
+            windows = calibration.list_windows()
+        except OSError:
+            return True
+        return any(handle == hwnd and window_title == title for handle, window_title in windows)
+
+    def ensure_game_window(self):
+        selected = self.selected_window()
+        if self._game_window_alive(selected):
+            return selected
+        if hasattr(self, 'refresh_processes') and hasattr(self, 'window_combo'):
+            self.refresh_processes()
+            rebound = self.selected_window()
+            if rebound is not None:
+                return rebound
+        return selected
+
     def create_task(self):
         if not self.loaded_ok or self.process is not None or self.preview is not None:
             return
@@ -2208,7 +2235,7 @@ class TaskManager:
     def start_task(self):
         if self.process is not None or self.preview is not None:
             return
-        selected = self.selected_window()
+        selected = self.ensure_game_window()
         if selected is None:
             messagebox.showwarning('未选择游戏', '请先选择游戏窗口并刷新窗口列表。', parent=self.root)
             return
