@@ -2546,20 +2546,21 @@ class TaskManager:
 
     def _handle_challenge_timing(self, line):
         if line == '挑战计时：开始挑战':
+            self._challenge_started_at = time.time()
+            self._refresh_eta_display()
+            return
+        if line.startswith('本轮进度已保存'):
             now = time.time()
             if self._challenge_started_at is not None:
                 self._challenge_cycle_seconds = max(0.0, now - self._challenge_started_at)
             self._challenge_started_at = now
-            self._recompute_eta_deadline()
-            self._refresh_eta_display()
-            return
-        if line.startswith('本轮进度已保存'):
             try:
                 self.progress = pet_store.load_progress(PROGRESS_PATH)
                 self.refresh_tasks()
             except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
-                self._recompute_eta_deadline()
-                self._refresh_eta_display()
+                pass
+            self._recompute_eta_deadline()
+            self._refresh_eta_display()
 
     def _tick_eta(self):
         self._refresh_eta_display()

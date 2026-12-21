@@ -442,13 +442,17 @@ class WarehouseTests(unittest.TestCase):
         with patch.object(task_manager.time, 'time', return_value=1000.0):
             manager._handle_challenge_timing('挑战计时：开始挑战')
             self.assertEqual(manager.eta_var.get(), '预计完成所有任务时间: 正在计算')
-        with patch.object(task_manager.time, 'time', return_value=1120.0):
-            manager._handle_challenge_timing('挑战计时：开始挑战')
-            self.assertEqual(manager._challenge_cycle_seconds, 120.0)
-            self.assertEqual(manager.eta_var.get(), '预计完成所有任务时间: 00:06:00')
-        with patch.object(task_manager.time, 'time', return_value=1180.0):
+        with patch.object(task_manager.time, 'time', return_value=1017.0):
+            manager._handle_challenge_timing('本轮进度已保存：小芽狐 1/50')
+            self.assertEqual(manager._challenge_cycle_seconds, 17.0)
+            self.assertEqual(manager.eta_var.get(), '预计完成所有任务时间: 00:00:51')
+        with patch.object(task_manager.time, 'time', return_value=1028.0):
+            manager._handle_challenge_timing('本轮进度已保存：小芽狐 2/50')
+            self.assertEqual(manager._challenge_cycle_seconds, 11.0)
+            self.assertEqual(manager.eta_var.get(), '预计完成所有任务时间: 00:00:33')
+        with patch.object(task_manager.time, 'time', return_value=1033.0):
             manager._refresh_eta_display()
-            self.assertEqual(manager.eta_var.get(), '预计完成所有任务时间: 00:05:00')
+            self.assertEqual(manager.eta_var.get(), '预计完成所有任务时间: 00:00:28')
 
     def test_warehouse_scan_button_starts_without_dialog_and_calibration_uses_screenshot_editor(self):
         manager = self.make_manager()
