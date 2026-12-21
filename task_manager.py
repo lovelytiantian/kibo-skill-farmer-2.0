@@ -2504,20 +2504,62 @@ class TaskManager:
         self._eta_deadline = None
         self._refresh_eta_display()
 
-    def _remaining_owned_tasks(self):
+    def _eta_target_names(self, data, progress):
+        records = data.get('records') or []
+        max_pages = int(self.settings.get('max_pages', 20) or 20)
+        indexed_names = {
+            select_pets.normalize(record.get('name', ''))
+            for record in records
+            if record.get('page') is not None and int(record['page']) <= max_pages
+        }
+        unlocked = data.get('catalog_unlocked') or {}
+        if hasattr(self, 'tree') and self.tree.get_children():
+            visible_order = [
+                select_pets.normalize(self.tree.item(iid, 'values')[0])
+                for iid in self.tree.get_children()
+            ]
+        else:
+            visible_order = [
+                select_pets.normalize(task.get('name', ''))
+                for task in data.get('tasks') or []
+            ]
+        names = []
+        seen = set()
+        for name in visible_order:
+            if (not name or name in seen or name not in indexed_names
+                    or unlocked.get(name) is False):
+                continue
+            if int(progress.get(name, 0) or 0) >= select_pets.GOAL:
+                continue
+            seen.add(name)
+            names.append(name)
+        return names
+
+    def _remaining_challenge_rounds(self):
         try:
             data = pet_store.load_pet_data(PROGRESS_PATH)
         except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
             return 0
-        progress = data.get('progress') or self.progress
-        count = 0
-        for task in data.get('tasks') or []:
-            name = select_pets.normalize(task.get('name', ''))
-            if not name or pet_store.task_status(task) != pet_store.STATUS_OWNED:
-                continue
-            if int(progress.get(name, task.get('progress', 0)) or 0) < select_pets.GOAL:
-                count += 1
-        return count
+        progress = dict(data.get('progress') or self.progress or {})
+        names = self._eta_target_names(data, progress)
+        if not names:
+            return 0
+        records = [{'name': name} for name in names]
+        targets = set(names)
+        smart = bool(getattr(self, 'smart_match_var', None) and self.smart_match_var.get())
+        rounds = 0
+        while True:
+            unfinished = select_pets.ordered_task_names(records, progress, targets)
+            if not unfinished:
+                break
+            team = select_pets.choose_team_records(records, progress, targets, smart)
+            need = max(select_pets.GOAL - int(progress.get(name, 0) or 0) for name in team)
+            if need <= 0:
+                break
+            rounds += need
+            for name in team:
+                progress[name] = select_pets.GOAL
+        return rounds
 
     @staticmethod
     def _format_eta(seconds):
@@ -2541,7 +2583,7 @@ class TaskManager:
             return
         self._eta_deadline = (
             self._challenge_started_at
-            + self._challenge_cycle_seconds * self._remaining_owned_tasks()
+            + self._challenge_cycle_seconds * self._remaining_challenge_rounds()
         )
 
     def _handle_challenge_timing(self, line):

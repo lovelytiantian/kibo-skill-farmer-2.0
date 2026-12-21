@@ -437,22 +437,57 @@ class WarehouseTests(unittest.TestCase):
         ])
         manager._load_tasks()
         self.assertEqual(manager.eta_var.get(), '预计完成所有任务时间: 正在计算')
-        self.assertEqual(manager._remaining_owned_tasks(), 3)
+        self.assertEqual(manager._remaining_challenge_rounds(), 50)
+
+        def save_team_progress(count):
+            progress = pet_store.load_progress(self.path)
+            for name in ('小芽狐', '蓬尾狐', '萝冠灵狐'):
+                progress[name] = count
+            pet_store.save_progress(self.path, progress)
 
         with patch.object(task_manager.time, 'time', return_value=1000.0):
             manager._handle_challenge_timing('挑战计时：开始挑战')
             self.assertEqual(manager.eta_var.get(), '预计完成所有任务时间: 正在计算')
         with patch.object(task_manager.time, 'time', return_value=1017.0):
+            save_team_progress(1)
             manager._handle_challenge_timing('本轮进度已保存：小芽狐 1/50')
             self.assertEqual(manager._challenge_cycle_seconds, 17.0)
-            self.assertEqual(manager.eta_var.get(), '预计完成所有任务时间: 00:00:51')
+            self.assertEqual(manager._remaining_challenge_rounds(), 49)
+            self.assertEqual(manager.eta_var.get(), '预计完成所有任务时间: 00:13:53')
         with patch.object(task_manager.time, 'time', return_value=1028.0):
+            save_team_progress(2)
             manager._handle_challenge_timing('本轮进度已保存：小芽狐 2/50')
             self.assertEqual(manager._challenge_cycle_seconds, 11.0)
-            self.assertEqual(manager.eta_var.get(), '预计完成所有任务时间: 00:00:33')
+            self.assertEqual(manager._remaining_challenge_rounds(), 48)
+            self.assertEqual(manager.eta_var.get(), '预计完成所有任务时间: 00:08:48')
         with patch.object(task_manager.time, 'time', return_value=1033.0):
             manager._refresh_eta_display()
-            self.assertEqual(manager.eta_var.get(), '预计完成所有任务时间: 00:00:28')
+            self.assertEqual(manager.eta_var.get(), '预计完成所有任务时间: 00:08:43')
+
+    def test_eta_counts_remaining_runs_across_teams(self):
+        manager = self.make_manager()
+        names = ('小芽狐', '蓬尾狐', '萝冠灵狐', '焰哞哞')
+        pet_store.commit_scan(self.path, self.window, [
+            {'name': name, 'id': str(index), 'page': 1, 'row': 1, 'column': index + 1,
+             'viewport': 'top', 'scan_order': index}
+            for index, name in enumerate(names)
+        ])
+        progress = pet_store.load_progress(self.path)
+        for name in names[:3]:
+            progress[name] = 30
+        pet_store.save_progress(self.path, progress)
+        manager._load_tasks()
+        self.assertEqual(manager._remaining_challenge_rounds(), 70)
+        with patch.object(task_manager.time, 'time', return_value=2000.0):
+            manager._handle_challenge_timing('挑战计时：开始挑战')
+        with patch.object(task_manager.time, 'time', return_value=2010.0):
+            progress = pet_store.load_progress(self.path)
+            for name in names[:3]:
+                progress[name] = 31
+            pet_store.save_progress(self.path, progress)
+            manager._handle_challenge_timing('本轮进度已保存：小芽狐 31/50')
+            self.assertEqual(manager._remaining_challenge_rounds(), 69)
+            self.assertEqual(manager.eta_var.get(), '预计完成所有任务时间: 00:11:30')
 
     def test_warehouse_scan_button_starts_without_dialog_and_calibration_uses_screenshot_editor(self):
         manager = self.make_manager()
