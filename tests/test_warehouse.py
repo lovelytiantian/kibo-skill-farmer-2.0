@@ -175,6 +175,10 @@ class WarehouseTests(unittest.TestCase):
         self.assertLess(manager.exit_button.winfo_rootx(), manager.smart_button.winfo_rootx())
         self.assertLess(manager.mascot_label.winfo_rootx(), manager.window_combo.winfo_rootx())
         self.assertTrue(manager.mascot_label.cget('image'))
+        self.assertEqual(
+            {path.name for path in task_manager.mascot_paths()},
+            set(task_manager.MASCOT_NAMES),
+        )
         self.assertEqual(manager.game_frame.cget('text'), '1. 游戏进程/窗口选择')
         self.assertEqual(manager.catalog_frame.cget('text'), '2. 图鉴标定与数据扫描')
         self.assertEqual(manager.list_frame.cget('text'), '3. 图鉴-仓库-任务 数据列表')
@@ -235,6 +239,12 @@ class WarehouseTests(unittest.TestCase):
                            manager.warehouse_scan_settings_button, manager.warehouse_scan_button,
                            manager.script_settings_button):
                 self.assertEqual(button.instate(['disabled']), running)
+
+    def test_mascot_choice_comes_from_the_available_portraits(self):
+        with patch.object(task_manager.random, 'choice', side_effect=lambda items: items[2]) as choice:
+            chosen = task_manager.choose_mascot_path()
+        choice.assert_called_once()
+        self.assertEqual(chosen.name, 'mascot_fairy.png')
 
     def test_warehouse_scan_settings_replaces_old_settings_dialog(self):
         manager = self.make_manager()

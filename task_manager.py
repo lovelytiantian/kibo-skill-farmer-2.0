@@ -7,6 +7,7 @@ import json
 import math
 import os
 import queue
+import random
 import re
 import shutil
 import subprocess
@@ -39,9 +40,19 @@ PREVIEW_TITLE = '预览界面，请确保您的游戏界面与预览界面一致
 EMPTY_NAME = '(空)'
 GRID_ROWS = 6
 GRID_COLUMNS = pet_store.COLUMNS
-MASCOT_PATH = user_data.RESOURCE_DIR / 'src' / 'mascot.png'
+MASCOT_NAMES = ('mascot.png', 'mascot_smile.png', 'mascot_fairy.png', 'mascot_laugh.png')
 MASCOT_WIDTH = 360
 MAIN_CONTENT_WIDTH = 880
+
+
+def mascot_paths():
+    folder = user_data.RESOURCE_DIR / 'src'
+    return [folder / name for name in MASCOT_NAMES if (folder / name).is_file()]
+
+
+def choose_mascot_path():
+    paths = mascot_paths()
+    return random.choice(paths) if paths else None
 
 
 def _record_location(record):
@@ -477,8 +488,11 @@ class TaskManager:
         self._mascot_photo = None
         self.mascot_frame = ttk.Frame(outer, width=MASCOT_WIDTH)
         self.mascot_label = tk.Label(self.mascot_frame, bd=0, highlightthickness=0)
+        path = choose_mascot_path()
+        if path is None:
+            return
         try:
-            self._mascot_image = calibration.Image.open(MASCOT_PATH).convert('RGBA')
+            self._mascot_image = calibration.Image.open(path).convert('RGBA')
         except OSError:
             return
         self.mascot_frame.grid(row=0, column=0, rowspan=7, sticky='nsw', padx=(0, 12))
