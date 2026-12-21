@@ -2186,6 +2186,7 @@ class TaskManager:
                  == pet_store.STATUS_OWNED else None)
                 or (pet_initializer.PAGE_LIMIT + 1, GRID_ROWS + 1, GRID_COLUMNS + 1), name,
             ), reverse=self.descending_var.get())
+        scroll = self.tree.yview()
         self.tree.delete(*self.tree.get_children())
         self._slot_names = {}
         self._slot_records = {}
@@ -2211,6 +2212,8 @@ class TaskManager:
         if selected:
             self.tree.selection_set(selected)
             self.root.after_idle(self.on_task_selected)
+        if scroll and scroll[0]:
+            self.tree.yview_moveto(scroll[0])
         self._refresh_eta_display()
 
     def set_sort(self, field):
@@ -2412,66 +2415,80 @@ class TaskManager:
         try:
             while True:
                 kind, value = self.messages.get_nowait()
-                if kind == 'log' and value:
-                    self._set_status(value[:180], is_error=False)
-                    self._handle_challenge_timing(value)
-                    if getattr(self, 'is_catalog_scan', False):
-                        try:
-                            self.refresh_catalog_progress()
-                        except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
-                            pass
-                elif kind == 'finished':
-                    value, last_line = value
-                    self.process = None
-                    is_initializing = bool(getattr(self, 'is_initializing', False))
-                    is_catalog_scan = bool(getattr(self, 'is_catalog_scan', False))
-                    failed = (not self._forced_stop_requested and not self._stop_requested and value != 0)
-                    review_names = (is_initializing and value == 0
-                                    and not self._stop_requested and not self._forced_stop_requested)
-                    catalog_completed = (is_catalog_scan and value == 0
-                                         and not self._stop_requested and not self._forced_stop_requested)
-                    if is_initializing:
-                        self.initialization_log_path = None
-                        self.is_initializing = False
-                        end_status = ('脚本已强制停止（管理器仍在运行）' if self._forced_stop_requested else
-                                      '初始化已停止' if self._stop_requested else
-                                      '扫描完成，等待确认导入' if value == 0 else
-                                      self._format_failure_status(True, value, last_line))
-                    elif is_catalog_scan:
-                        self.is_catalog_scan = False
-                        end_status = ('脚本已强制停止（管理器仍在运行）' if self._forced_stop_requested else
-                                      '图鉴扫描已停止' if self._stop_requested else
-                                      '图鉴扫描完成，进度已写入列表' if value == 0 else
-                                      f'图鉴扫描失败（退出码 {value}）{(last_line or "")[:140]}')
-                    else:
-                        end_status = ('脚本已强制停止（管理器仍在运行）' if self._forced_stop_requested else
-                                      '任务已停止' if self._stop_requested else
-                                      '任务已结束' if value == 0 else
-                                      self._format_failure_status(False, value, last_line))
-                    self._stop_requested = False
-                    self._forced_stop_requested = False
-                    self._set_running(False, end_status, is_error=failed)
-                    self.check_initialized()
-                    if is_initializing:
-                        self.finish_scan(review_names)
-                        continue
-                    if is_catalog_scan:
-                        self.finish_catalog_scan(
-                            catalog_completed, failed=failed, message=last_line or end_status)
-                        continue
-                    try:
-                        self.progress = pet_store.load_progress(PROGRESS_PATH)
-                        self.refresh_tasks()
-                    except (OSError, ValueError, json.JSONDecodeError) as error:
-                        self._set_status(
-                            f'[数据读取失败] 重新读取任务进度失败：{error}（建议检查 pet_data.json 格式）',
-                            is_error=True,
-                        )
-                    else:
-                        self.loaded_ok = True
+                try:
+                    self._dispatch_child_message(kind, value)
+                except Exception as error:
+                    self._set_status(f'界面更新失败：{error}', is_error=True)
         except queue.Empty:
             pass
+        if (self.process is not None and not getattr(self, 'is_initializing', False)
+                and not getattr(self, 'is_catalog_scan', False)):
+            try:
+                self._sync_live_task_progress()
+            except Exception as error:
+                self._set_status(f'界面更新失败：{error}', is_error=True)
         self.root.after(300, self.poll_messages)
+
+    def _dispatch_child_message(self, kind, value):
+        if kind == 'log' and value:
+            self._set_status(value[:180], is_error=False)
+            self._handle_challenge_timing(value)
+            if getattr(self, 'is_catalog_scan', False):
+                try:
+                    self.refresh_catalog_progress()
+                except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
+                    pass
+            return
+        if kind != 'finished':
+            return
+        value, last_line = value
+        self.process = None
+        is_initializing = bool(getattr(self, 'is_initializing', False))
+        is_catalog_scan = bool(getattr(self, 'is_catalog_scan', False))
+        failed = (not self._forced_stop_requested and not self._stop_requested and value != 0)
+        review_names = (is_initializing and value == 0
+                        and not self._stop_requested and not self._forced_stop_requested)
+        catalog_completed = (is_catalog_scan and value == 0
+                             and not self._stop_requested and not self._forced_stop_requested)
+        if is_initializing:
+            self.initialization_log_path = None
+            self.is_initializing = False
+            end_status = ('脚本已强制停止（管理器仍在运行）' if self._forced_stop_requested else
+                          '初始化已停止' if self._stop_requested else
+                          '扫描完成，等待确认导入' if value == 0 else
+                          self._format_failure_status(True, value, last_line))
+        elif is_catalog_scan:
+            self.is_catalog_scan = False
+            end_status = ('脚本已强制停止（管理器仍在运行）' if self._forced_stop_requested else
+                          '图鉴扫描已停止' if self._stop_requested else
+                          '图鉴扫描完成，进度已写入列表' if value == 0 else
+                          f'图鉴扫描失败（退出码 {value}）{(last_line or "")[:140]}')
+        else:
+            end_status = ('脚本已强制停止（管理器仍在运行）' if self._forced_stop_requested else
+                          '任务已停止' if self._stop_requested else
+                          '任务已结束' if value == 0 else
+                          self._format_failure_status(False, value, last_line))
+        self._stop_requested = False
+        self._forced_stop_requested = False
+        self._set_running(False, end_status, is_error=failed)
+        self.check_initialized()
+        if is_initializing:
+            self.finish_scan(review_names)
+            return
+        if is_catalog_scan:
+            self.finish_catalog_scan(
+                catalog_completed, failed=failed, message=last_line or end_status)
+            return
+        try:
+            self.progress = pet_store.load_progress(PROGRESS_PATH)
+            self.refresh_tasks()
+        except (OSError, ValueError, json.JSONDecodeError) as error:
+            self._set_status(
+                f'[数据读取失败] 重新读取任务进度失败：{error}（建议检查 pet_data.json 格式）',
+                is_error=True,
+            )
+        else:
+            self.loaded_ok = True
 
     def stop_task(self):
         if not self.process or self.process.poll() is not None:
@@ -2596,13 +2613,57 @@ class TaskManager:
             if self._challenge_started_at is not None:
                 self._challenge_cycle_seconds = max(0.0, now - self._challenge_started_at)
             self._challenge_started_at = now
-            try:
-                self.progress = pet_store.load_progress(PROGRESS_PATH)
-                self.refresh_tasks()
-            except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
-                pass
+            self._sync_live_task_progress(line)
             self._recompute_eta_deadline()
             self._refresh_eta_display()
+
+    @staticmethod
+    def _saved_round_counts(line):
+        counts = {}
+        body = line.split('：', 1)[-1]
+        for part in body.split('、'):
+            name, separator, count_text = part.rpartition(' ')
+            count_text = count_text.split('/', 1)[0]
+            name = select_pets.normalize(name)
+            if separator and name in TASK_IDS and count_text.isdigit():
+                counts[name] = int(count_text)
+        return counts
+
+    def _sync_live_task_progress(self, line=None):
+        progress = None
+        try:
+            progress = pet_store.load_progress(PROGRESS_PATH)
+        except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
+            progress = None
+        if progress is None and line:
+            progress = dict(self.progress)
+            progress.update(self._saved_round_counts(line))
+        if progress is None or progress == self.progress:
+            return
+        self._apply_live_progress(progress)
+
+    def _apply_live_progress(self, progress):
+        previous = self.progress
+        self.progress = progress
+        needs_rebuild = self.sort_var.get() == '任务进度' or (
+            self.hide_completed_var.get() and any(
+                previous.get(name, 0) < select_pets.GOAL <= progress.get(name, 0)
+                for name in progress
+            )
+        )
+        if needs_rebuild or not self.tree.get_children():
+            self.refresh_tasks()
+        else:
+            for iid in self.tree.get_children():
+                values = self.tree.item(iid, 'values')
+                if not values:
+                    continue
+                name = values[0]
+                text = f'{int(progress.get(name, 0) or 0)}/{select_pets.GOAL}'
+                if values[4] != text:
+                    self.tree.set(iid, 'count', text)
+        if len(getattr(self, 'editing_names', [])) == 1 and self.editing_name in progress:
+            self._set_editor_values(self.editing_name, str(progress[self.editing_name]))
 
     def _tick_eta(self):
         self._refresh_eta_display()

@@ -489,6 +489,40 @@ class WarehouseTests(unittest.TestCase):
             self.assertEqual(manager._remaining_challenge_rounds(), 69)
             self.assertEqual(manager.eta_var.get(), '预计完成所有任务时间: 00:11:30')
 
+    def test_task_list_updates_each_saved_round_while_script_runs(self):
+        manager = self.make_manager()
+        pet_store.commit_scan(self.path, self.window, [
+            {'name': name, 'id': str(index), 'page': 1, 'row': 1, 'column': index + 1,
+             'viewport': 'top', 'scan_order': index}
+            for index, name in enumerate(('小芽狐', '蓬尾狐', '萝冠灵狐'))
+        ])
+        manager._load_tasks()
+
+        def row_count(name):
+            for iid in manager.tree.get_children():
+                values = manager.tree.item(iid, 'values')
+                if values[0] == name:
+                    return values[4]
+            self.fail(f'列表里没有 {name}')
+
+        self.assertEqual(row_count('小芽狐'), '0/50')
+        progress = pet_store.load_progress(self.path)
+        for name in ('小芽狐', '蓬尾狐', '萝冠灵狐'):
+            progress[name] = 8
+        pet_store.save_progress(self.path, progress)
+        manager.process = Mock(poll=Mock(return_value=None))
+        manager.messages.put(('log', '本轮进度已保存：小芽狐 8/50、蓬尾狐 8/50、萝冠灵狐 8/50'))
+        manager.poll_messages()
+        self.assertEqual(row_count('小芽狐'), '8/50')
+        self.assertEqual(row_count('蓬尾狐'), '8/50')
+        self.assertEqual(row_count('萝冠灵狐'), '8/50')
+
+        with patch.object(pet_store, 'load_progress', side_effect=OSError('locked')):
+            manager.messages.put(('log', '本轮进度已保存：小芽狐 9/50、蓬尾狐 9/50、萝冠灵狐 9/50'))
+            manager.poll_messages()
+        self.assertEqual(row_count('小芽狐'), '9/50')
+        self.assertEqual(manager.progress['萝冠灵狐'], 9)
+
     def test_warehouse_scan_button_starts_without_dialog_and_calibration_uses_screenshot_editor(self):
         manager = self.make_manager()
         manager.root.deiconify()
