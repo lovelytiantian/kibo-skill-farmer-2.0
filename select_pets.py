@@ -978,6 +978,7 @@ def select_initialized_team(game, records, progress, chosen_names, delay, select
             raise RuntimeError(f'{slot} 号槽选择「{name}」失败（{record["page"]} 号小屋）：{error}') from error
         note(f'{slot} 号槽已装备「{name}」，任务进度 {progress.get(name, 0)}/{GOAL}')
     game.click_challenge_button('start_challenge', '开始挑战')
+    note('挑战计时：开始挑战')
 
 
 def release_forward_key():

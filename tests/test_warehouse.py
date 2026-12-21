@@ -166,6 +166,8 @@ class WarehouseTests(unittest.TestCase):
         self.assertEqual(manager.script_settings_button.cget('text'), '设置脚本')
         self.assertEqual(manager.start_button.cget('text'), '开始脚本')
         self.assertEqual(manager.exit_button.cget('text'), '停止脚本')
+        self.assertEqual(manager.eta_var.get(), '预计完成所有任务时间: 正在计算')
+        self.assertGreater(manager.eta_label.winfo_rooty(), manager.start_button.winfo_rooty())
         self.assertLess(abs(manager.start_button.winfo_rooty() - manager.smart_button.winfo_rooty()), 8)
         self.assertLess(manager.script_settings_button.winfo_rootx(), manager.start_button.winfo_rootx())
         self.assertLess(manager.start_button.winfo_rootx(), manager.exit_button.winfo_rootx())
@@ -425,6 +427,28 @@ class WarehouseTests(unittest.TestCase):
         self.assertEqual(regions_path.read_bytes(), Path('ocr_debug/regions.json').read_bytes())
         self.assertEqual(catalog_path.read_bytes(), Path('ocr_debug/catalog_regions.json').read_bytes())
         self.assertEqual(user_data.read_json(self.directory / 'settings.json')['entry_delay'], 0.45)
+
+    def test_eta_uses_start_challenge_interval_and_owned_unfinished_tasks(self):
+        manager = self.make_manager()
+        pet_store.commit_scan(self.path, self.window, [
+            {'name': name, 'id': str(index), 'page': 1, 'row': 1, 'column': index + 1,
+             'viewport': 'top', 'scan_order': index}
+            for index, name in enumerate(('小芽狐', '蓬尾狐', '萝冠灵狐'))
+        ])
+        manager._load_tasks()
+        self.assertEqual(manager.eta_var.get(), '预计完成所有任务时间: 正在计算')
+        self.assertEqual(manager._remaining_owned_tasks(), 3)
+
+        with patch.object(task_manager.time, 'time', return_value=1000.0):
+            manager._handle_challenge_timing('挑战计时：开始挑战')
+            self.assertEqual(manager.eta_var.get(), '预计完成所有任务时间: 正在计算')
+        with patch.object(task_manager.time, 'time', return_value=1120.0):
+            manager._handle_challenge_timing('挑战计时：开始挑战')
+            self.assertEqual(manager._challenge_cycle_seconds, 120.0)
+            self.assertEqual(manager.eta_var.get(), '预计完成所有任务时间: 00:06:00')
+        with patch.object(task_manager.time, 'time', return_value=1180.0):
+            manager._refresh_eta_display()
+            self.assertEqual(manager.eta_var.get(), '预计完成所有任务时间: 00:05:00')
 
     def test_warehouse_scan_button_starts_without_dialog_and_calibration_uses_screenshot_editor(self):
         manager = self.make_manager()

@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import tkinter as tk
 import tkinter.font as tkfont
 import uuid
@@ -444,6 +445,13 @@ class TaskManager:
         self.exit_button.grid(row=1, column=2, padx=6)
         self.smart_button = ttk.Checkbutton(script_frame, text='智能匹配', variable=self.smart_match_var)
         self.smart_button.grid(row=1, column=4, sticky='e')
+        self.eta_var = tk.StringVar(value='预计完成所有任务时间: 正在计算')
+        self.eta_label = ttk.Label(script_frame, textvariable=self.eta_var)
+        self.eta_label.grid(row=2, column=0, columnspan=5, sticky='w', pady=(4, 0))
+        self._challenge_started_at = None
+        self._challenge_cycle_seconds = None
+        self._eta_deadline = None
+        self.root.after(1000, self._tick_eta)
 
         bottom = ttk.Frame(outer)
         bottom.grid(row=6, column=1, sticky='ew')
@@ -2203,6 +2211,7 @@ class TaskManager:
         if selected:
             self.tree.selection_set(selected)
             self.root.after_idle(self.on_task_selected)
+        self._refresh_eta_display()
 
     def set_sort(self, field):
         self.sort_var.set(field)
@@ -2369,6 +2378,7 @@ class TaskManager:
         self._stop_requested = False
         self._forced_stop_requested = False
         self._set_running(True, f'任务运行中… 日志：{self.current_log_path}')
+        self._reset_eta()
         threading.Thread(target=self.read_output, args=(self.process,), daemon=True).start()
 
     def read_output(self, process):
@@ -2404,6 +2414,7 @@ class TaskManager:
                 kind, value = self.messages.get_nowait()
                 if kind == 'log' and value:
                     self._set_status(value[:180], is_error=False)
+                    self._handle_challenge_timing(value)
                     if getattr(self, 'is_catalog_scan', False):
                         try:
                             self.refresh_catalog_progress()
@@ -2486,6 +2497,73 @@ class TaskManager:
         if self._terminate_current_script(forced=True):
             return True
         return False
+
+    def _reset_eta(self):
+        self._challenge_started_at = None
+        self._challenge_cycle_seconds = None
+        self._eta_deadline = None
+        self._refresh_eta_display()
+
+    def _remaining_owned_tasks(self):
+        try:
+            data = pet_store.load_pet_data(PROGRESS_PATH)
+        except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
+            return 0
+        progress = data.get('progress') or self.progress
+        count = 0
+        for task in data.get('tasks') or []:
+            name = select_pets.normalize(task.get('name', ''))
+            if not name or pet_store.task_status(task) != pet_store.STATUS_OWNED:
+                continue
+            if int(progress.get(name, task.get('progress', 0)) or 0) < select_pets.GOAL:
+                count += 1
+        return count
+
+    @staticmethod
+    def _format_eta(seconds):
+        total = max(0, int(round(seconds)))
+        hours, remainder = divmod(total, 3600)
+        minutes, secs = divmod(remainder, 60)
+        return f'{hours:02d}:{minutes:02d}:{secs:02d}'
+
+    def _refresh_eta_display(self):
+        if not hasattr(self, 'eta_var'):
+            return
+        if self._challenge_cycle_seconds is None or self._eta_deadline is None:
+            self.eta_var.set('预计完成所有任务时间: 正在计算')
+            return
+        self.eta_var.set(
+            f'预计完成所有任务时间: {self._format_eta(self._eta_deadline - time.time())}')
+
+    def _recompute_eta_deadline(self):
+        if self._challenge_cycle_seconds is None or self._challenge_started_at is None:
+            self._eta_deadline = None
+            return
+        self._eta_deadline = (
+            self._challenge_started_at
+            + self._challenge_cycle_seconds * self._remaining_owned_tasks()
+        )
+
+    def _handle_challenge_timing(self, line):
+        if line == '挑战计时：开始挑战':
+            now = time.time()
+            if self._challenge_started_at is not None:
+                self._challenge_cycle_seconds = max(0.0, now - self._challenge_started_at)
+            self._challenge_started_at = now
+            self._recompute_eta_deadline()
+            self._refresh_eta_display()
+            return
+        if line.startswith('本轮进度已保存'):
+            try:
+                self.progress = pet_store.load_progress(PROGRESS_PATH)
+                self.refresh_tasks()
+            except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
+                self._recompute_eta_deadline()
+                self._refresh_eta_display()
+
+    def _tick_eta(self):
+        self._refresh_eta_display()
+        self.root.after(1000, self._tick_eta)
 
     def poll_stop_hotkey(self):
         """Poll the configured global chord so it works while the game is focused."""

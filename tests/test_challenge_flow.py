@@ -113,6 +113,16 @@ class ChallengeFlowTests(unittest.TestCase):
         self.assertEqual(game.slot_is_empty.call_args_list, [call('slot_1'), call('slot_1')])
         game.click_challenge_button.assert_called_once_with('start_challenge', '开始挑战')
 
+    @patch('select_pets.time.sleep')
+    def test_start_challenge_click_emits_the_timing_marker(self, sleep):
+        game = Mock()
+        game.center.side_effect = lambda region: region
+        self.mock_page(game)
+        records = [{'name': '甲甲甲', 'page': 1, 'row': 1, 'column': 1, 'viewport': 'top'}]
+        with patch('builtins.print') as printed:
+            select_initialized_team(game, records, {'甲甲甲': 0}, ['甲甲甲'], 0.25, 0)
+        self.assertIn('挑战计时：开始挑战', [call.args[0] for call in printed.call_args_list])
+
     def test_empty_slot_after_retry_does_not_start_challenge(self):
         game = Mock()
         game.center.side_effect = lambda region: region
